@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -246,27 +246,138 @@
     try { await navigator.clipboard.writeText(texto); msg.textContent = 'Lista copiada.'; }
     catch (e) { msg.textContent = 'Não deu para copiar aqui: use o CSV.'; }
   }
-  function png() {
+  // ---------- imagem da tela (PNG) e compartilhamento (WhatsApp) ----------
+  // Desenho próprio em canvas (sem biblioteca de fora: a CSP só deixa os scripts do app). A imagem leva o recorte da tela, a data e o corte,
+  // e a marca "uso interno": o que sai pelo WhatsApp deixa de estar cifrado, então vai só o que está na tela.
+  const COR = { N: '#15785b', A: '#956707', D: '#bd334c', S: '#606b7b' };
+  const dataBr = () => (bruto.data || '').split('-').reverse().join('/');
+  const corteHM = () => (bruto.corte || '').slice(11, 16);
+  const recorteTxt = () => `${tela.produto} · ${tela.regional || 'Brasil'}${tela.caminho.length ? ' › ' + tela.caminho.map(o => o.id).join(' › ') : ''}`;
+
+  function tela2d(W, H) {
+    const can = document.createElement('canvas');
+    can.width = W * 2; can.height = H * 2;
+    const c = can.getContext('2d'); c.scale(2, 2);
+    c.fillStyle = '#f7f8fb'; c.fillRect(0, 0, W, H);
+    return { can, c };
+  }
+  function cabecalho(c, W, titulo) {
+    c.fillStyle = '#660099'; c.fillRect(0, 0, W, 88);
+    c.fillStyle = '#fff'; c.font = 'bold 22px system-ui'; c.fillText('Radar CO | ' + titulo, 24, 35, W - 48);
+    c.font = '14px system-ui'; c.fillText(`${dataBr()} · corte ${corteHM()} · ${recorteTxt()}`, 24, 61, W - 48);
+  }
+  function rodape(c, W, H) {
+    c.fillStyle = '#606b7b'; c.font = '12px system-ui';
+    const agora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+    c.fillText(`Uso interno · Radar CO v${APP_VERSION} · imagem gerada às ${agora}`, 24, H - 14);
+  }
+  function linhasTabela(c, W, y0, cols, larg, linhas, valores) {
+    c.fillStyle = '#4b5563'; c.font = 'bold 13px system-ui';
+    let x = 24; cols.forEach((v, i) => { c.fillText(v, x, y0); x += larg[i]; });
+    linhas.forEach((o, i) => {
+      const y = y0 + 10 + i * 36;
+      c.fillStyle = i % 2 ? '#eef0f5' : '#fff'; c.fillRect(12, y, W - 24, 36);
+      const v = valores(o); let xx = 24;
+      v.forEach((t, j) => { c.fillStyle = j === v.length - 1 ? COR[o.st] || '#252d3a' : '#252d3a'; c.font = j === 0 ? 'bold 14px system-ui' : '14px system-ui';
+        c.fillText(String(t), xx, y + 23, larg[j] - 10); xx += larg[j]; });
+    });
+  }
+
+  function canvasMapa() {
     const m = recorteMapa(), linhas = m.linhas.slice(tela.pg * POR_PAGINA, (tela.pg + 1) * POR_PAGINA), olt = m.nivel === 'OLT';
     const cols = olt ? ['Entidade', 'BDs', 'Massiva', 'Cobertura', 'Vs. esp.', 'Vs. lim.', 'Faixa'] : ['Entidade', 'BDs', 'Vs. esp.', 'Vs. lim.', 'Faixa'];
     const larg = olt ? [260, 90, 120, 120, 120, 120, 130] : [300, 110, 150, 150, 150];
-    const W = larg.reduce((a, b) => a + b, 0) + 48, H = 146 + linhas.length * 36, can = document.createElement('canvas');
-    can.width = W * 2; can.height = H * 2;
-    const c = can.getContext('2d'); c.scale(2, 2);
-    c.fillStyle = '#f7f8fb'; c.fillRect(0, 0, W, H); c.fillStyle = '#660099'; c.fillRect(0, 0, W, 88);
-    c.fillStyle = '#fff'; c.font = 'bold 22px system-ui'; c.fillText('Radar CO | ' + nomeNivel[m.nivel], 24, 35);
-    c.font = '14px system-ui';
-    c.fillText(`${(bruto.data || '').split('-').reverse().join('/')} · corte ${(bruto.corte || '').slice(11, 16)} · ${tela.produto} · ${tela.regional || 'Brasil'}${tela.caminho.length ? ' › ' + tela.caminho.map(o => o.id).join(' › ') : ''} · página ${tela.pg + 1}`, 24, 61);
-    c.fillStyle = '#4b5563'; c.font = 'bold 13px system-ui';
-    let x = 24; cols.forEach((v, i) => { c.fillText(v, x, 114); x += larg[i]; });
-    linhas.forEach((o, i) => {
-      const y = 124 + i * 36;
-      c.fillStyle = i % 2 ? '#eef0f5' : '#fff'; c.fillRect(12, y, W - 24, 36);
-      const v = olt ? [o.id, fmt(o.n), massiva(o), cobertura(o), pct(o.pesp), pct(o.plim), L.ROTULO[o.st]] : [o.id, fmt(o.n), pct(o.pesp), pct(o.plim), L.ROTULO[o.st]];
-      let xx = 24;
-      v.forEach((t, j) => { c.fillStyle = j === v.length - 1 && o.st === 'D' ? '#bd334c' : '#252d3a'; c.font = '14px system-ui'; c.fillText(String(t), xx, y + 23, larg[j] - 10); xx += larg[j]; });
-    });
-    can.toBlob(b => { if (b) baixarArquivo(nomeArq('png'), b, 'image/png'); }, 'image/png');
+    const W = larg.reduce((a, b) => a + b, 0) + 48, H = 160 + Math.max(1, linhas.length) * 36;
+    const { can, c } = tela2d(W, H);
+    cabecalho(c, W, `${nomeNivel[m.nivel]} · página ${tela.pg + 1}`);
+    linhasTabela(c, W, 114, cols, larg, linhas, o => olt ? [o.id, fmt(o.n), massiva(o), cobertura(o), pct(o.pesp), pct(o.plim), L.ROTULO[o.st]]
+      : [o.id, fmt(o.n), pct(o.pesp), pct(o.plim), L.ROTULO[o.st]]);
+    rodape(c, W, H);
+    return can;
+  }
+
+  function canvasGeral() {
+    const reg = tela.regional, p = tela.produto, card = L.card(base, reg, p), comp = L.comparativo(base, p);
+    const pontos = L.serie(base, reg, p, 'FAIXA'), ab = L.abrangencia(base, p, reg ? (o => o.r === reg) : null).OLT;
+    const W = 760, H = 88 + 150 + 240 + 50 + comp.length * 36 + 110;
+    const { can, c } = tela2d(W, H);
+    cabecalho(c, W, `Visão geral · ${reg || 'Brasil'}`);
+    // volume
+    let y = 124;
+    c.fillStyle = '#606b7b'; c.font = '14px system-ui'; c.fillText('Volume acumulado', 24, y);
+    if (card) {
+      c.fillStyle = '#252d3a'; c.font = 'bold 44px system-ui'; c.fillText(fmt(card.n), 24, y + 50);
+      c.fillStyle = COR[card.st]; c.font = 'bold 18px system-ui'; c.fillText('● ' + L.ROTULO[card.st], 300, y + 46);
+      c.fillStyle = '#252d3a'; c.font = '15px system-ui';
+      c.fillText(`Esperado ${fmt(card.esp)} (${pct(card.pesp)}, ${fmt(card.desp)} BDs)`, 24, y + 84);
+      c.fillText(`Limite superior ${fmt(card.lim)} (${pct(card.plim)})`, 24, y + 108);
+    }
+    // curva (faixas de 30 min)
+    y += 140;
+    c.fillStyle = '#252d3a'; c.font = 'bold 15px system-ui'; c.fillText('Evolução intra-hora (faixas de 30 min)', 24, y);
+    if (pontos.length) {
+      const X0 = 60, X1 = W - 24, Y0 = y + 20, Y1 = y + 200, mx = Math.max(1, ...pontos.flatMap(q => [q.n, q.esp || 0, q.lim || 0]));
+      const X = i => X0 + i * (X1 - X0) / Math.max(1, pontos.length - 1), Y = v => Y1 - v / mx * (Y1 - Y0);
+      c.strokeStyle = '#dcdce7'; c.lineWidth = 1; c.fillStyle = '#606b7b'; c.font = '11px system-ui';
+      [0, .5, 1].forEach(f => { c.beginPath(); c.moveTo(X0, Y(mx * f)); c.lineTo(X1, Y(mx * f)); c.stroke(); c.fillText(fmt(Math.round(mx * f)), 18, Y(mx * f) + 4); });
+      const traço = (k, cor, larg, tracejado) => {
+        c.strokeStyle = cor; c.lineWidth = larg; c.setLineDash(tracejado ? [5, 4] : []); c.beginPath(); let ok = false;
+        pontos.forEach((q, i) => { if (q[k] == null) { ok = false; return; } if (ok) c.lineTo(X(i), Y(q[k])); else c.moveTo(X(i), Y(q[k])); ok = true; });
+        c.stroke(); c.setLineDash([]);
+      };
+      traço('esp', '#606b7b', 1.5, true); traço('lim', '#bd334c', 1.5, true); traço('n', '#8152ca', 3, false);
+      c.fillStyle = '#606b7b'; c.font = '11px system-ui';
+      [0, Math.floor(pontos.length / 2), pontos.length - 1].forEach(i => c.fillText(pontos[i].fim, X(i) - 14, Y1 + 16));
+      c.font = '12px system-ui'; c.fillStyle = '#8152ca'; c.fillText('— Entrantes', X0, Y1 + 34);
+      c.fillStyle = '#606b7b'; c.fillText('- - Esperado', X0 + 100, Y1 + 34); c.fillStyle = '#bd334c'; c.fillText('- - Limite', X0 + 200, Y1 + 34);
+    }
+    // comparativo regional
+    y += 260;
+    c.fillStyle = '#252d3a'; c.font = 'bold 15px system-ui'; c.fillText(`Comparativo regional · ${p}`, 24, y);
+    linhasTabela(c, W, y + 26, ['Regional', 'BDs', 'Vs. esp.', 'Vs. lim.', 'OLTs desv.', 'Faixa'], [170, 110, 110, 110, 110, 110], comp,
+      o => [o.id, fmt(o.n), pct(o.pesp), pct(o.plim), fmt(o.oltsDesvio), L.ROTULO[o.st]]);
+    y += 26 + 10 + comp.length * 36 + 30;
+    if (ab) { c.fillStyle = '#252d3a'; c.font = '14px system-ui'; c.fillText(`OLTs em desvio: ${ab.desvio} de ${ab.comBaseline} com baseline (${ab.pct == null ? '—' : String(ab.pct).replace('.', ',') + '%'})${reg ? ' na ' + reg : ''}`, 24, y); }
+    rodape(c, W, H);
+    return can;
+  }
+
+  const canvasDaTela = () => tela.area === 'mapa' ? canvasMapa() : canvasGeral();
+  const paraBlob = can => new Promise(res => can.toBlob(res, 'image/png'));
+
+  // resumo em texto (vai junto com a imagem; é o que segue no WhatsApp quando o aparelho não compartilha arquivo)
+  function resumoTexto() {
+    const reg = tela.regional, p = tela.produto, card = L.card(base, reg, p);
+    const desv = L.comparativo(base, p).filter(o => o.st === 'D').map(o => o.id);
+    const linhas = [`📡 Radar CO · ${reg || 'Brasil'} · ${p} · ${dataBr()} corte ${corteHM()}`];
+    if (card) linhas.push(`Volume ${fmt(card.n)} BDs · esperado ${fmt(card.esp)} (${pct(card.pesp)}) · ${L.ROTULO[card.st]}`);
+    if (tela.area === 'mapa') {
+      const m = recorteMapa(), d = m.linhas.filter(o => o.st === 'D');
+      linhas.push(`${nomeNivel[m.nivel]} de ${recorteTxt()}: ${d.length} em desvio${d.length ? ' (' + d.slice(0, 5).map(o => o.id).join(', ') + (d.length > 5 ? '…' : '') + ')' : ''}`);
+    } else linhas.push(`Regionais em desvio: ${desv.length ? desv.join(', ') : 'nenhuma'}`);
+    linhas.push('Uso interno.');
+    return linhas.join('\n');
+  }
+
+  async function salvarPng() {
+    const b = await paraBlob(canvasDaTela());
+    if (b) baixarArquivo(nomeArq('png'), b, 'image/png');
+  }
+
+  async function compartilhar() {
+    const msg = t => { const m = $('msgCompartilhar'); if (m) m.textContent = t; };
+    const texto = resumoTexto();
+    let arquivo = null;
+    try { const b = await paraBlob(canvasDaTela()); if (b) arquivo = new File([b], nomeArq('png'), { type: 'image/png' }); } catch (e) { arquivo = null; }
+    // celular: a folha de compartilhar do sistema (WhatsApp, Teams, e-mail…) com a imagem e o resumo
+    if (arquivo && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+      try { await navigator.share({ files: [arquivo], title: 'Radar CO', text: texto }); msg(''); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }                    // a pessoa cancelou
+    }
+    // sem compartilhar arquivo (computador, ou dentro do MAPI): salva a imagem e abre o WhatsApp com o resumo
+    if (arquivo) baixarArquivo(arquivo.name, arquivo, 'image/png');
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+    msg('A imagem foi salva no aparelho: anexe no WhatsApp que abriu (o resumo já vai no texto).');
   }
 
   // ---------- desenho ----------
@@ -318,7 +429,7 @@
     else if (t.id === 'prox2') { tela.pg++; desenhar(); }
     else if (t.id === 'btCsv') exportarCsv();
     else if (t.id === 'btCopiar') copiar();
-    else if (t.id === 'btPng') png();
+    else if (t.id === 'btPng') salvarPng();
   }
 
   // ---------- tema ----------
@@ -366,6 +477,7 @@
       desenhar();
     });
     $('regional').addEventListener('change', ev => { tela.regional = ev.target.value; guardar('regional', tela.regional); limparMapa(); desenhar(); });
+    $('btCompartilhar').addEventListener('click', () => { if (base) compartilhar(); });
     $('btGeral').addEventListener('click', () => { tela.area = 'geral'; desenhar(); window.scrollTo(0, 0); });
     $('btMapa').addEventListener('click', () => { tela.area = 'mapa'; limparMapa(); desenhar(); window.scrollTo(0, 0); });
     $('btTema').addEventListener('click', () => {

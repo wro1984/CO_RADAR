@@ -51,6 +51,8 @@ main{max-width:900px;margin:0 auto;padding:14px max(12px,env(safe-area-inset-lef
 .chips button{flex:1;padding:8px;font-size:12px}
 .nav{display:flex;gap:8px;margin-bottom:12px}
 .nav button{flex:1;font-weight:650}
+.nav button.compartilhar{flex:0 0 auto;background:#25d366;border-color:#1da851;color:#0b3d1f}
+#msgCompartilhar:empty{display:none}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;min-width:0}
 .head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .head h2{font-size:15px;margin:0;letter-spacing:-.2px}
@@ -130,14 +132,16 @@ footer{font-size:11px;color:var(--muted);text-align:center;padding:4px 12px}
     <nav class="nav" aria-label="Área">
       <button type="button" id="btGeral" aria-pressed="true">Visão geral</button>
       <button type="button" id="btMapa" aria-pressed="false">Mapas</button>
+      <button type="button" id="btCompartilhar" class="compartilhar" aria-label="Compartilhar esta tela (WhatsApp)">📲 Enviar</button>
     </nav>
+    <p class="nota" id="msgCompartilhar" role="status"></p>
   </div>
   <div id="conteudo"><div class="vazio">Abrindo…</div></div>
   <footer id="rodape"></footer>
 </main>
-<script src="config.js?v=1.0.0"></script>
-<script src="cripto.js?v=1.0.0"></script>
-<script src="radar.js?v=1.0.0"></script>
-<script src="app.js?v=1.0.0"></script>
+<script src="config.js?v=1.1.0"></script>
+<script src="cripto.js?v=1.1.0"></script>
+<script src="radar.js?v=1.1.0"></script>
+<script src="app.js?v=1.1.0"></script>
 </body>
 </html>
