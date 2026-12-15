@@ -11,12 +11,14 @@
 - Faixas: **Desvio** (acima do limite), **Atenção** (acima do esperado), **Dentro** e **Sem baseline**. A faixa vem **pronta do MAPI**,
   calculada com as regras do CO (ajustáveis na tela do MAPI). O app não recalcula.
 - Aviso de **dados atrasados** quando o último corte passa do tempo configurado no MAPI (compara com a hora do aparelho, em Brasília).
+- **📲 Enviar** (WhatsApp): imagem da tela atual + resumo em texto, pela folha de compartilhar do celular.
 - Tema claro ou escuro, atualização automática (1, 2, 5 ou 10 min, ou manual) e cópia **cifrada** para abrir sem rede.
 
 ## Versões
 
 | Versão | O que mudou |
 |---|---|
+| 1.1.0 | Botão **📲 Enviar**: imagem da tela (Visão geral: volume, curva e comparativo regional; Mapas: a lista da página) com o resumo em texto, pela folha de compartilhar do celular (WhatsApp). Sem ela (computador, dentro do MAPI): salva a imagem e abre o WhatsApp com o resumo. A imagem leva a marca "uso interno" |
 | 1.0.0 | Primeira versão, a partir do POC "Radar CO Mobile": Visão geral e Mapas; login do HUB; modo MAPI. A inspeção técnica (SQL) do POC fica só no MAPI |
 
 ## Como funciona
