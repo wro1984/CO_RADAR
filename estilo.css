@@ -911,3 +911,41 @@ html[data-theme=light],html[data-theme=light] body{background:#f8f8fa}
 .mleg2 button.on{border-color:var(--accent);color:var(--accent);background:var(--accentSoft)}
 .map-detalhe{margin-top:16px}
 .device .olt-controls.so-busca{grid-template-columns:1fr}
+
+/* 2.1.0 — régua do volume no escuro igual ao claro: faixas em tom suave, só o trecho até o entrante em cor cheia (o modelo pintava tudo) */
+.device[data-theme=dark] .rail>span:first-child{background:#1f3a31!important}
+.device[data-theme=dark] .rail>span:nth-child(2){background:#3d3320!important}
+.device[data-theme=dark] .rail>span:nth-child(3){background:#43262d!important}
+
+/* comparativo: barra das visões, filtro ativo e a tabela Essencial */
+.comp-barra{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;margin:2px 0 10px}
+.comp-filtro{display:flex;align-items:center;gap:8px;margin:2px 0 10px;padding:8px 10px;border-radius:12px;background:var(--accentSoft);color:var(--accent)}
+.comp-filtro span{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.comp-filtro span b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.comp-filtro .ico{width:16px;height:16px;flex:none}
+.comp-filtro .comp-mapa{background:var(--accent);color:var(--surface);font-weight:800;font-size:12px;padding:7px 12px;border-radius:99px;white-space:nowrap}
+.comp-filtro .comp-limpa{width:28px;height:28px;border-radius:50%;color:var(--accent);font-weight:800;flex:none}
+.comp-filtro .comp-limpa:hover{background:var(--surface)}
+.device .v10-table.essencial{min-width:0!important;width:100%}
+.device .table.essencial td,.device .table.essencial th{white-space:nowrap;padding-left:6px;padding-right:6px}
+.device .table.essencial td:first-child{white-space:normal}
+.device .table td.local{color:var(--muted);font-size:.92em;white-space:nowrap}
+
+/* dica do primeiro uso: o resto da tela escurece, a tabela fica em destaque e uma mãozinha mostra o gesto de deslizar */
+.dica{position:absolute;inset:0;z-index:2000}
+.dica-fundo{position:absolute;inset:0;background:rgba(8,6,14,.72)}
+.dica-alvo{position:relative;z-index:2001;border-radius:14px;box-shadow:0 0 0 4px var(--accent);animation:dicaPulso 1.6s ease-in-out infinite;background:var(--surface)}
+@keyframes dicaPulso{50%{box-shadow:0 0 0 8px var(--accent)}}
+.dica-balao{position:absolute;left:16px;right:16px;max-width:420px;margin:0 auto;z-index:2002;background:var(--surface);color:var(--ink);border-radius:16px;padding:16px 16px 14px;box-shadow:0 12px 40px rgba(0,0,0,.45);animation:dicaEntra .35s ease-out}
+.dica-balao::before{content:"";position:absolute;top:-8px;left:50%;margin-left:-8px;border:8px solid transparent;border-top:0;border-bottom-color:var(--surface)}
+.dica-balao.acima::before{top:auto;bottom:-8px;border-bottom:0;border-top:8px solid var(--surface)}
+.dica-balao b{display:block;font-size:15px;margin-bottom:4px}
+.dica-balao p{margin:0 0 12px;font-size:13px;line-height:1.45;color:var(--muted)}
+.dica-balao p b{display:inline;font-size:inherit;color:var(--ink)}
+.dica-balao button{width:100%;padding:10px;border-radius:11px;background:var(--accent);color:var(--surface);font-weight:800}
+.dica-mao{position:relative;height:34px;margin-bottom:6px}
+.dica-mao span{position:absolute;left:50%;top:0;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 6px var(--accentSoft);animation:dicaArrasta 1.8s ease-in-out infinite;font-size:0}
+.dica-mao i{position:absolute;left:30%;right:30%;top:30px;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:.6}
+@keyframes dicaArrasta{0%{transform:translateX(30px);opacity:0}15%{opacity:1}70%{transform:translateX(-50px);opacity:1}100%{transform:translateX(-50px);opacity:0}}
+@keyframes dicaEntra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.dica-alvo,.dica-balao,.dica-mao span{animation:none}}
