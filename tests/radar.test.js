@@ -153,3 +153,14 @@ test('mapa: "CIDADE - UF" usa o estado do nome; regional sem cidade nenhuma usa 
   assert.ok(L.posicao(mini, IBGE, mini.ents[2]));                                            // "CENTRO OESTE": aproximada
   assert.strictEqual(L.normNome("São João d'Aliança"), 'sao joao daalianca'.replace('daa', 'da'));
 });
+
+test('clusters em desvio por regional e cidades/ATs em desvio por cluster', () => {
+  const ent = id => b.ents.find(o => o.id === id && o.p === 'GERAL');
+  const conta = (g, f) => b.ents.filter(o => o.p === 'GERAL' && o.st === 'D' && g.includes(o.g) && f(o)).length;
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('SUL'), 'CLUSTER'), conta(['CLUSTER'], o => o.r === 'SUL'));
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('SUL'), 'CLUSTER'), 1);                       // SU-CL1 foi inventado em desvio
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('SU-CL1'), 'LOCALIDADE'), 1);                 // CURITIBA
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('SU-CL2'), 'LOCALIDADE'), 0);
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('NACIONAL'), 'CLUSTER'), conta(['CLUSTER'], () => true));
+  assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('NACIONAL'), 'LOCALIDADE'), conta(['CIDADE', 'AT'], () => true));
+});
