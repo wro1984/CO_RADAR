@@ -89,6 +89,25 @@
     return o.st === 'D' ? 1 : 0;
   }
 
+  // quantas entidades de um nível abaixo estão em desvio: clusters de uma regional (`CLUSTER`) ou cidades/ATs de um cluster (`LOCALIDADE`)
+  function desvioAbaixo(b, p, o, nivel) {
+    const k = '_desv' + p;
+    if (!b[k]) {
+      const m = new Map(), soma = c => m.set(c, (m.get(c) || 0) + 1);
+      for (const x of doProduto(b, p)) {
+        if (x.st !== 'D') continue;
+        if (x.g === 'CLUSTER') { soma('C|R|' + x.r); soma('C|N'); }
+        if (x.g === 'CIDADE' || x.g === 'AT') { soma('L|C|' + x.r + '|' + x.cl); soma('L|R|' + x.r); soma('L|N'); }
+      }
+      b[k] = m;
+    }
+    const m = b[k], pre = nivel === 'CLUSTER' ? 'C|' : 'L|';
+    if (o.g === 'NACIONAL') return m.get(pre + 'N') || 0;
+    if (o.g === 'REGIONAL') return m.get(pre + 'R|' + o.r) || 0;
+    if (o.g === 'CLUSTER' && nivel === 'LOCALIDADE') return m.get('L|C|' + o.r + '|' + o.cl) || 0;
+    return 0;
+  }
+
   // abrangência: por nível, quantas entidades em desvio entre as que têm baseline
   function abrangencia(b, p, filtro) {
     const out = {};
@@ -238,7 +257,7 @@
     return [colunas.map(c => enc(c[1])).join(sep), ...linhas.map(o => colunas.map(c => enc(o[c[0]])).join(sep))].join('\r\n');
   }
 
-  const api = { NIVEIS, FAIXA, ROTULO, confere, abrir, card, serie, comparativo, produtos, oltsDe, abrangencia, mapa, nivelDoMapa, entidade,
+  const api = { NIVEIS, FAIXA, ROTULO, confere, abrir, card, serie, comparativo, produtos, oltsDe, desvioAbaixo, abrangencia, mapa, nivelDoMapa, entidade,
     minutosDesdeCorte, atrasado, normNome, posicoes, posicao, ufsDe, csv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RDLogica = api;
 })(typeof self !== 'undefined' ? self : globalThis);
