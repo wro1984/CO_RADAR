@@ -7,141 +7,54 @@
 <meta name="description" content="BDs entrantes × esperado histórico, do Brasil à OLT, por produto.">
 <meta name="theme-color" content="#660099">
 <meta name="color-scheme" content="dark light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://ura-atendimento-dados.wro-1984.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://server.arcgisonline.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://ura-atendimento-dados.wro-1984.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<style>
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-:root{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;color-scheme:dark;
-  --bg:#1b2330;--card:#263142;--soft:#334154;--line:#3e4b60;--text:#f6f8fb;--muted:#c8d0da;--accent:#d8c2ff;--purple:#9c6bff;
-  --green:#68d7b3;--amber:#f5c96a;--red:#ff8686;--sel:#494a78}
-:root[data-theme=light]{color-scheme:light;--bg:#f3f4f8;--card:#fff;--soft:#eeedf4;--line:#dcdce7;--text:#252d3a;--muted:#606b7b;--accent:#660099;
-  --purple:#8152ca;--green:#15785b;--amber:#956707;--red:#bd334c;--sel:#e9d9f7}
-html,body{margin:0}
-body{color:var(--text);background:var(--bg);min-height:100vh}
-button,select,input{font:inherit;color:inherit}
-button,select{cursor:pointer;border:1px solid var(--line);background:var(--soft);border-radius:9px;padding:9px 12px}
-button:hover{border-color:var(--purple)}
-button:focus-visible,select:focus-visible,input:focus-visible,[role=button]:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
-button[aria-pressed=true]{background:var(--sel);color:var(--accent);border-color:var(--purple)}
-button:disabled{opacity:.45;cursor:default}
-small,.muted{color:var(--muted);font-size:12px}
-.num{font-variant-numeric:tabular-nums}
-/* topo */
-.topo{position:sticky;top:0;z-index:3;background:#660099;color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px))}
-.topo .row{display:flex;align-items:center;gap:10px;max-width:900px;margin:0 auto}
-.topo .t{flex:1;min-width:0}
-.topo h1{margin:0;font-size:19px;letter-spacing:-.4px}
-.topo small{color:#ead5f7;display:flex;flex-wrap:wrap;gap:2px 10px}
-.ib{width:40px;height:40px;border-radius:12px;border:1px solid #ffffff40;background:#ffffff18;color:#fff;display:grid;place-items:center;flex:none;padding:0;text-decoration:none}
-.ib svg{width:20px;height:20px}
-.auto{display:flex;align-items:center;gap:8px;max-width:900px;margin:8px auto 0;font-size:12px;color:#ead5f7}
-.auto select{width:auto;padding:4px 6px;background:#ffffff18;border-color:#ffffff40;color:#fff;font-size:12px}
-.auto select option{color:#252d3a}
-.auto .num{margin-left:auto}
-main{max-width:900px;margin:0 auto;padding:14px max(12px,env(safe-area-inset-left,0px)) 28px}
-.faixa{border-radius:12px;padding:9px 12px;font-size:13px;margin-bottom:12px;background:#5a4413;color:#ffe3a3}
-:root[data-theme=light] .faixa{background:#fff1d6;color:#7a4a00}
-.filtros{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-.filtros label,.filtros .campo{display:grid;gap:5px;min-width:0;flex:1}
-.filtros select{width:100%}
-.chips{display:flex;gap:4px;flex-wrap:wrap}
-.chips button{flex:1;padding:8px;font-size:12px}
-.nav{display:flex;gap:8px;margin-bottom:12px}
-.nav button{flex:1;font-weight:650}
-.nav button.compartilhar{flex:0 0 auto;background:#25d366;border-color:#1da851;color:#0b3d1f}
-#msgCompartilhar:empty{display:none}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px;min-width:0}
-.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
-.head h2{font-size:15px;margin:0;letter-spacing:-.2px}
-.hero{font-size:40px;line-height:1.1;font-weight:750;letter-spacing:-1.5px;margin:4px 0}
-.statline{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:6px 0}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.metric{background:var(--soft);border-radius:12px;padding:12px;min-width:0}
-.metric strong{font-size:22px;display:block;margin:4px 0}
-.st{font-weight:700;font-size:12px;white-space:nowrap}
-.N{color:var(--green)}.A{color:var(--amber)}.D{color:var(--red)}.S{color:var(--muted)}
-.tablewrap{overflow-x:auto;max-width:100%}
-table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}
-th{text-align:left;color:var(--muted);font-size:10px;letter-spacing:.3px;text-transform:uppercase;font-weight:650}
-td,th{padding:9px 7px;border-bottom:1px solid var(--line)}
-td.num,th.num{text-align:right}
-td b{font-size:13px}
-tr.clicavel{cursor:pointer}
-tr.clicavel:hover{background:var(--soft)}
-.track{height:7px;background:var(--soft);border-radius:10px;overflow:hidden}
-.track i{display:block;height:100%;background:var(--purple)}
-.barrow{margin:10px 0}
-.barrow div:first-child{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:5px}
-.cobertura{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:14px}
-.anel{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--purple) var(--p),var(--soft) 0)}
-.anel div{background:var(--card);border-radius:50%;width:82px;height:82px;display:grid;place-content:center;text-align:center}
-.anel b{font-size:18px}
-.mapgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:8px;margin-bottom:12px}
-.node{border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:11px;padding:10px;background:var(--soft);min-width:0;text-align:left;overflow-wrap:anywhere}
-.node.D{border-left-color:var(--red)}.node.A{border-left-color:var(--amber)}.node.N{border-left-color:var(--green)}
-.node strong{display:block;font-size:13px}
-.node .vol{font-size:21px;font-weight:700}
-.node small{display:block}
-.node[role=button]{cursor:pointer}
-.trilha{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
-.trilha button{font-size:11px;padding:6px 9px}
-.ferramentas{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-.ferramentas input{min-width:100px;flex:1;background:var(--soft);border:1px solid var(--line);border-radius:9px;padding:9px}
-.ferramentas select{width:auto}
-.pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px}
-.nota{font-size:11px;line-height:1.5;color:var(--muted)}
-.legenda{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:8px}
-.legenda i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
-svg.graf{width:100%;height:auto;display:block}
-.vazio{padding:16px 0;color:var(--muted);font-size:13px}
-.aviso-tela{text-align:center;padding:40px 16px}
-.aviso-tela .ico{font-size:40px}
-.aviso-tela h2{margin:8px 0}
-.aviso-tela p{color:var(--muted)}
-.bt{display:inline-block;margin-top:10px;background:#660099;color:#fff;border:0;border-radius:10px;padding:10px 16px;text-decoration:none;font-weight:650}
-footer{font-size:11px;color:var(--muted);text-align:center;padding:4px 12px}
-@media (max-width:420px){main{padding:10px 8px 24px}.panel{padding:11px}.metric{padding:9px}.metric strong{font-size:19px}.hero{font-size:34px}
-  .cobertura{grid-template-columns:94px 1fr}.anel{width:90px;height:90px}.anel div{width:70px;height:70px}.mapgrid{grid-template-columns:1fr 1fr}}
-</style>
+<link rel="stylesheet" href="leaflet.css?v=2.0.0">
+<link rel="stylesheet" href="estilo.css?v=2.0.0">
 </head>
 <body>
-<header class="topo"><div class="row">
-  <a class="ib" id="btHub" href="/" aria-label="Voltar ao HUB dos apps" title="HUB dos apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></a>
-  <div class="t"><h1>Radar CO</h1><small id="sub"></small></div>
-  <button type="button" class="ib" id="btTema" aria-label="Trocar tema claro/escuro" title="Tema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
-  <button type="button" class="ib" id="btAtualizar" aria-label="Atualizar" title="Atualizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
-</div>
-<div class="auto" id="auto" hidden>
-  <label for="selAuto">Atualizar a cada</label>
-  <select id="selAuto" aria-label="Intervalo da atualização automática">
-    <option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="0">Manual</option>
-  </select>
-  <span id="prox" class="num" aria-live="off"></span>
-</div></header>
-<main>
-  <div class="faixa" id="offline" hidden role="status"></div>
-  <div class="faixa" id="atraso" hidden role="status"></div>
-  <div id="controles" hidden>
-    <div class="filtros">
-      <label><small>Regional</small><select id="regional"></select></label>
-      <div class="campo"><small>Produto</small><div class="chips" id="produtos" role="group" aria-label="Produto"></div></div>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol id="radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="5"></circle><path d="M12 12l6-6"></path><circle cx="12" cy="12" fill="currentColor" r="1"></circle></symbol>
+<symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"></path></symbol>
+<symbol id="map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"></path></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"></path></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"></path></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l4 2"></path></symbol>
+<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6m0-10v.1"></path></symbol>
+<symbol id="network" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="6" rx="1"/><rect x="2" y="16" width="8" height="6" rx="1"/><rect x="14" y="16" width="8" height="6" rx="1"/><path d="M12 8v5M6 16v-3h12v3"/></symbol>
+<symbol id="server" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.1M7 17h.1M11 7h6M11 17h6"/></symbol>
+<symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></symbol>
+<symbol id="back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+</defs></svg>
+<main id="device" class="device" data-concept="h" data-header="purple" data-theme="dark">
+  <header class="app-header">
+    <div class="brand">
+      <a class="iconbtn voltar" id="btHub" href="/" aria-label="Voltar ao HUB dos apps" title="HUB dos apps"><svg class="ico" aria-hidden="true"><use href="#back"/></svg></a>
+      <div class="brand-icon"><svg class="ico" aria-hidden="true"><use href="#radar"/></svg></div>
+      <div><b>Radar CO</b><small id="brand-sub">Monitoramento B2C</small></div>
     </div>
-    <nav class="nav" aria-label="Área">
-      <button type="button" id="btGeral" aria-pressed="true">Visão geral</button>
-      <button type="button" id="btMapa" aria-pressed="false">Mapas</button>
-      <button type="button" id="btCompartilhar" class="compartilhar" aria-label="Compartilhar esta tela (WhatsApp)">📲 Enviar</button>
-    </nav>
-    <p class="nota" id="msgCompartilhar" role="status"></p>
-  </div>
-  <div id="conteudo"><div class="vazio">Abrindo…</div></div>
-  <footer id="rodape"></footer>
+    <div class="header-actions">
+      <button type="button" class="iconbtn enviar" id="btCompartilhar" aria-label="Enviar esta tela (WhatsApp)" title="Enviar esta tela (WhatsApp)" hidden><svg class="ico" aria-hidden="true"><use href="#share"/></svg></button>
+      <button type="button" class="iconbtn" id="btAtualizar" aria-label="Atualizar agora" title="Atualizar"><svg class="ico" aria-hidden="true"><use href="#refresh"/></svg></button>
+      <button type="button" class="iconbtn" id="btTema" aria-label="Alternar tema claro/escuro" title="Tema"></button>
+      <button type="button" class="iconbtn" data-action="info" aria-label="Premissas e atualização" title="Premissas"><svg class="ico" aria-hidden="true"><use href="#info"/></svg></button>
+    </div>
+  </header>
+  <div id="content" class="scroll"><div class="aviso-tela"><p>Abrindo…</p></div></div>
+  <nav id="nav" class="nav" aria-label="Navegação principal" hidden></nav>
+  <dialog id="modal" class="modal"><div id="modalbody"></div></dialog>
+  <div id="export-notice" role="status" hidden></div>
 </main>
-<script src="config.js?v=1.1.0"></script>
-<script src="cripto.js?v=1.1.0"></script>
-<script src="radar.js?v=1.1.0"></script>
-<script src="app.js?v=1.1.0"></script>
+<script src="leaflet.js?v=2.0.0"></script>
+<script src="municipios.js?v=2.0.0"></script>
+<script src="mapa-base.js?v=2.0.0"></script>
+<script src="config.js?v=2.0.0"></script>
+<script src="cripto.js?v=2.0.0"></script>
+<script src="radar.js?v=2.0.0"></script>
+<script src="app.js?v=2.0.0"></script>
 </body>
 </html>

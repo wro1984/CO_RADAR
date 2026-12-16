@@ -3,21 +3,31 @@
 **Radar CO** no celular, aberto pelo **HUB** dos apps: BDs entrantes × esperado histórico, do Brasil à OLT, por produto
 (GERAL, BANDA, TV, VOZ).
 
-- **Visão geral**: volume acumulado do Brasil (ou da regional escolhida) contra o esperado e o limite superior; evolução intra-hora em faixas
-  de 30 min (individual ou acumulada); comparativo das regionais, com quantas OLTs de cada uma estão em desvio; composição por produto;
-  abrangência das anomalias (% em desvio entre as entidades com baseline, por nível).
-- **Mapas**: Regional → Cluster → Cidade/AT → OLT, com trilha para voltar, busca, filtro de faixa e paginação. Na OLT aparecem a massiva
-  vinculada e a cobertura. A lista do recorte sai em **CSV**, **cópia** ou **PNG** da página.
+Desenho: o modelo aprovado **"Radar CO Mobile V15 · Consolidação"** (topo roxo, filtros no cartão, seções, navegação embaixo; claro ou
+escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Campo** (Leaflet, contorno próprio dos estados, trava no celular).
+
+- **Visão geral**: volume acumulado do Brasil (ou da regional escolhida) contra o esperado e o limite superior (régua "Faixa" ou "Cards");
+  evolução do dia (acumulada ou em faixas de 30 min) com a régua para explorar os cortes; comparativo das regionais (Volume, Δ % ou OLTs),
+  com quantas OLTs de cada uma estão em desvio; composição por produto; abrangência das anomalias (Consolidado ou Cards).
+- **Mapa**: Regional → Cluster → Cidade/AT → OLT. Cada círculo é uma entidade na cor da sua faixa, do tamanho dos entrantes; tocar abre os
+  números e o botão **Abrir**. Filtro por faixa (Desvio, Atenção, Dentro, Sem baseline), trilha para voltar e "Ver tudo". Na OLT: busca,
+  tabela Essencial ou Completa, massiva e cobertura, paginação de 25. Toda tabela sai em **PNG** (até 40 linhas por imagem), **cópia** ou **CSV**.
+- **Posição no mapa**: o snapshot não traz coordenada. A cidade é achada pelo nome na tabela do IBGE (`municipios.js`, a mesma do app
+  Dependência de Campo); nome que existe em mais de um estado decide pelo estado das outras cidades do cluster (depois, da regional) ou pela
+  distância; "CIDADE - UF" usa o estado do nome. Cluster e regional ficam no centro das suas cidades. O que não tem posição (ATs, por exemplo)
+  aparece só na lista, e o mapa avisa. A OLT fica na cidade dela.
 - Faixas: **Desvio** (acima do limite), **Atenção** (acima do esperado), **Dentro** e **Sem baseline**. A faixa vem **pronta do MAPI**,
   calculada com as regras do CO (ajustáveis na tela do MAPI). O app não recalcula.
 - Aviso de **dados atrasados** quando o último corte passa do tempo configurado no MAPI (compara com a hora do aparelho, em Brasília).
-- **📲 Enviar** (WhatsApp): imagem da tela atual + resumo em texto, pela folha de compartilhar do celular.
-- Tema claro ou escuro, atualização automática (1, 2, 5 ou 10 min, ou manual) e cópia **cifrada** para abrir sem rede.
+- **Enviar** (botão verde no topo, WhatsApp): imagem da tela atual + resumo em texto, pela folha de compartilhar do celular.
+- Tema claro ou escuro, **premissas** (ⓘ, com as regras em vigor), atualização automática (1, 2, 5 ou 10 min, ou manual, no ⓘ) e cópia
+  **cifrada** para abrir sem rede. Sem internet, o mapa funciona; só os nomes das cidades no fundo (Esri) não aparecem.
 
 ## Versões
 
 | Versão | O que mudou |
 |---|---|
+| 2.0.0 | Visual novo no modelo **V15 · Consolidação** (topo roxo, cartões, régua do volume, evolução do dia com régua de cortes, tabelas com PNG/cópia/CSV, abrangência Consolidado/Cards, premissas). **Mapa de verdade** (Leaflet, como o da Dependência de Campo): círculos por faixa, cidades posicionadas pela tabela do IBGE, popup com "Abrir", filtro por faixa, trava no celular. A fixture passou a ter 8 regionais com cidades reais (números inventados) |
 | 1.1.0 | Botão **📲 Enviar**: imagem da tela (Visão geral: volume, curva e comparativo regional; Mapas: a lista da página) com o resumo em texto, pela folha de compartilhar do celular (WhatsApp). Sem ela (computador, dentro do MAPI): salva a imagem e abre o WhatsApp com o resumo. A imagem leva a marca "uso interno" |
 | 1.0.0 | Primeira versão, a partir do POC "Radar CO Mobile": Visão geral e Mapas; login do HUB; modo MAPI. A inspeção técnica (SQL) do POC fica só no MAPI |
 
@@ -32,8 +42,13 @@ No MAPI, o mesmo app abre num quadro em **modo MAPI** (`?mapi`): recebe os dados
 ## Desenvolvimento
 
 ```
-npm test                                          # node --test (lógica, cripto, versão, modo MAPI)
+npm test                                          # node --test (lógica, posição no mapa, cripto, versão, modo MAPI, Enviar)
 MAPI_DIR=/caminho/do/mapi5 python3 tests/gerar_fixture.py   # recria a fixture com as funções do MAPI
 ```
 
-Repositório **público**: nada de dados reais, IP, nome de máquina, matrícula ou segredo. A fixture e os testes usam dados **inventados**.
+Repositório **público**: nada de dados reais, IP, nome de máquina, matrícula ou segredo. A fixture e os testes usam dados **inventados**
+(as cidades são de verdade só para o mapa achar a posição; regionais, clusters, ATs, OLTs e números são inventados).
+
+Arquivos de terceiros: `leaflet.js`/`leaflet.css` (Leaflet 1.9.4, BSD-2), `mapa-base.js` (contornos dos estados, IBGE, e países vizinhos,
+domínio público) e `municipios.js` (posição dos municípios, IBGE via kelvins/municipios-brasileiros, MIT) — os mesmos do app Dependência
+de Campo. `estilo.css` começa com o CSS do modelo V15 (só o conceito aprovado) e termina com os ajustes do app.

@@ -26,7 +26,7 @@ test('imagem e texto levam a marca de uso interno e a data/corte', () => {
 });
 
 test('botão no lugar e nada carregado de fora (CSP)', () => {
-  assert.match(html, /id="btCompartilhar"[^>]*>📲 Enviar</);
+  assert.match(html, /id="btCompartilhar"[^>]*aria-label="Enviar esta tela \(WhatsApp\)"/);
   assert.match(app, /\$\('btCompartilhar'\)\.addEventListener\('click'/);
   assert.ok(!/html2canvas|cdn\.|<script src="http/.test(app + html));
 });

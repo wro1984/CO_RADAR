@@ -38,6 +38,7 @@ test('os dados abertos não vão para o aparelho (só preferências da tela)', (
   assert.ok(!/caches|localStorage|indexedDB|\.put\(/.test(f));
   const prefs = [...app.matchAll(/guardar\('([a-z]+)'/g)].map(m => m[1]);
   assert.deepStrictEqual([...new Set(prefs)].sort(), ['auto', 'produto', 'regional', 'tema']);
+  assert.match(app, /if \(d\.set === 'cartao' \|\| d\.set === 'abrangencia'\) guardar\(d\.set, d\.val\)/);   // + 2 escolhas da tela (cartão e abrangência)
 });
 
 test('setInterval para com a página escondida', () => {

@@ -2,7 +2,9 @@
 
     MAPI_DIR=/caminho/do/mapi5 python tests/gerar_fixture.py
 
-Pessoa de teste: A0001 / lago-vento-pedra (a mesma do pacote de exemplo do HUB). Regionais, clusters, cidades, OLTs e números são inventados.
+Pessoa de teste: A0001 / lago-vento-pedra (a mesma do pacote de exemplo do HUB). Regionais, clusters, ATs, OLTs e números são inventados;
+as cidades são de verdade só para o mapa achar a posição (tabela do IBGE). "BOM JESUS" existe em vários estados: o cluster (com CAXIAS DO
+SUL) decide que é a do RS. As ATs "SP-AT…" não têm posição (aparecem só na lista).
 O snapshot passa pelas mesmas funções da publicação: validar -> montar_conteudo (regras padrão) -> montar_pacote.
 """
 import base64
@@ -20,7 +22,17 @@ MAT, CHAVE = "A0001", "lago-vento-pedra"
 DIA = date(2026, 12, 8)
 CORTE = datetime(2026, 12, 8, 14, 10)
 rnd = random.Random(42)
-REGIONAIS = {"SUL": ["CURITIBA", "LONDRINA"], "LESTE": ["VITORIA", "SERRA"], "SP": ["SP-AT1", "SP-AT2"]}
+C, A = "CIDADE", "AT"
+REGIONAIS = {
+    "SUL": [[(C, "CURITIBA"), (C, "LONDRINA")], [(C, "CAXIAS DO SUL"), (C, "BOM JESUS")]],
+    "LESTE": [[(C, "VITORIA"), (C, "SERRA")], [(C, "NITEROI")]],
+    "SP CAPITAL": [[(A, "SP-AT1"), (A, "SP-AT2")], [(C, "SAO PAULO")]],
+    "SP INTERIOR": [[(C, "CAMPINAS")], [(C, "RIBEIRAO PRETO"), (C, "BAURU")]],
+    "MINAS": [[(C, "BELO HORIZONTE"), (C, "CONTAGEM")], [(C, "UBERLANDIA")]],
+    "NORDESTE": [[(C, "RECIFE"), (C, "OLINDA")], [(C, "SALVADOR")]],
+    "NORTE": [[(C, "MANAUS")], [(C, "BELEM")]],
+    "CENTRO-OESTE": [[(C, "BRASILIA")], [(C, "GOIANIA"), (C, "CUIABA")]],
+}
 SLOTS = [(h * 60 + m, min(h * 60 + m + 30, 14 * 60 + 10)) for h in range(15) for m in (0, 30) if h * 60 + m < 14 * 60 + 10]
 
 
@@ -40,22 +52,23 @@ def linha(g, ident, r, cl, tl, loc, olt, prod, tipo, ini, fim, n, media, sigma, 
             "bds_com_massiva": massiva, "bds_sem_massiva": None if massiva is None else n - massiva, "bds_vinculo_desconhecido": 0,
             "existe_massiva_vinculada": None if massiva is None else massiva > 0, "pct_cobertura_massiva": None if not n or massiva is None
             else round(100 * massiva / n, 2), "versao_regra": "FIXTURE_INVENTADA"}
+DESVIO = {"SUL", "SU-CL1", "CURITIBA", "OLT-SU1103", "NORTE", "NO-CL1", "MANAUS", "OLT-NO1102", "SC-CL2", "SAO PAULO", "OLT-SC2101"}
+SIGLA = {"SUL": "SU", "LESTE": "LE", "SP CAPITAL": "SC", "SP INTERIOR": "SI", "MINAS": "MG", "NORDESTE": "NE", "NORTE": "NO", "CENTRO-OESTE": "CO"}
 
 
 def montar():
     out = []
     ent = [("NACIONAL", "NACIONAL", None, None, None, None, None, 6.0)]
-    for r, locs in REGIONAIS.items():
+    for r, clusters in REGIONAIS.items():
         ent.append(("REGIONAL", r, r, None, None, None, None, 2.0))
-        for ci in (1, 2):
-            cl = f"{r}-CL{ci}"
+        for ci, locs in enumerate(clusters, 1):
+            cl = f"{SIGLA[r]}-CL{ci}"
             ent.append(("CLUSTER", cl, r, cl, None, None, None, 1.0))
-            loc = locs[ci - 1]
-            tl = "AT" if r == "SP" else "CIDADE"
-            ent.append((tl, loc, r, cl, tl, loc, None, 0.6))
-            for k in range(1, 6):
-                olt = f"OLT-{r[:2]}{ci}{k:02d}"
-                ent.append(("OLT", olt, r, cl, tl, loc, olt, 0.12))
+            for li, (tl, loc) in enumerate(locs, 1):
+                ent.append((tl, loc, r, cl, tl, loc, None, 0.6))
+                for k in range(1, 4):
+                    olt = f"OLT-{SIGLA[r]}{ci}{li}{k:02d}"
+                    ent.append(("OLT", olt, r, cl, tl, loc, olt, 0.15))
     for prod, fp in (("GERAL", 1.0), ("BANDA", 0.6), ("TV", 0.25), ("VOZ", 0.15)):
         for g, ident, r, cl, tl, loc, olt, escala in ent:
             curva = g in ("NACIONAL", "REGIONAL")
@@ -72,9 +85,9 @@ def montar():
                     if not curva and tipo == "FAIXA":
                         continue
                     nn, mm = (n, m) if tipo == "FAIXA" else (soma[0], round(soma[1], 2))
-                    if ident == "OLT-SU103" and tipo == "ACUMULADO":
-                        nn = int(mm * 1.8) + 5                                   # uma OLT em desvio forte
-                    sem_base = ident == "OLT-LE205"                               # uma OLT sem histórico
+                    if ident in DESVIO and tipo == "ACUMULADO":
+                        nn = int(mm * (1.8 if g == "OLT" else 1.3)) + 5          # desvio forte inventado (OLT, cidade, cluster, regional)
+                    sem_base = ident == "OLT-LE2102"                               # uma OLT sem histórico
                     sigma = round(max(1.0, mm * 0.08), 2)
                     out.append(linha(g, ident, r, cl, tl, loc, olt, prod, tipo, ini, fim, nn, None if sem_base else mm,
                                      None if sem_base else sigma, massiva=rnd.randint(0, 3) if g == "OLT" else None))

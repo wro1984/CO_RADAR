@@ -17,9 +17,11 @@ test('versões iguais', () => {
 
 test('todo arquivo do app está no CORE do service worker e no index.html', () => {
   const core = ler('sw.js');
-  for (const f of ['index.html', 'app.js', 'cripto.js', 'radar.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'])
+  for (const f of ['index.html', 'app.js', 'cripto.js', 'radar.js', 'config.js', 'estilo.css', 'leaflet.js', 'leaflet.css', 'mapa-base.js', 'municipios.js',
+    'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'])
     assert.ok(core.includes(`'${f}'`), f);
-  for (const f of ['config.js', 'cripto.js', 'radar.js', 'app.js']) assert.ok(ler('index.html').includes(`src="${f}?v=`), f);
+  for (const f of ['leaflet.js', 'municipios.js', 'mapa-base.js', 'config.js', 'cripto.js', 'radar.js', 'app.js']) assert.ok(ler('index.html').includes(`src="${f}?v=`), f);
+  for (const f of ['leaflet.css', 'estilo.css']) assert.ok(ler('index.html').includes(`href="${f}?v=`), f);
   for (const f of ['icons/icon-192.png', 'icons/icon-512.png']) assert.ok(fs.existsSync(path.join(__dirname, '..', f)), f);
 });
 
@@ -33,6 +35,7 @@ test('nada carregado de fora e o endereço dos dados bate com a CSP', () => {
   assert.deepStrictEqual(fora, [cfg[1]]);                     // só o Worker dos dados
   assert.match(ler('config.js'), /\/radar\/'/);              // pasta deste app no Worker
   assert.match(html, /default-src 'self'/);
+  assert.match(html, /img-src 'self' data: blob: https:\/\/server\.arcgisonline\.com;/);   // só os nomes das cidades do mapa (Esri)
   assert.match(html, /script-src 'self';/);                   // sem script inline
   assert.ok(!/<script>/.test(html));
 });
@@ -44,6 +47,6 @@ test('o service worker só mexe nos próprios caches', () => {
 });
 
 test('sem a inspeção técnica do POC (SQL, demo, importar JSON): fica só no MAPI', () => {
-  const todo = ler('index.html') + ler('app.js') + ler('radar.js');
+  const todo = ler('index.html') + ler('app.js') + ler('radar.js') + ler('estilo.css');
   for (const t of ['SELECT', 'Importar JSON', 'demo(', 'queryPicker', 'tb_radar_mobile']) assert.ok(!todo.includes(t), t);
 });
