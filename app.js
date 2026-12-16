@@ -1,17 +1,17 @@
-/* Radar CO — telas.
+/* Radar CO — telas (desenho do modelo "Radar CO Mobile V15 · Consolidação"; mapa no estilo do app Dependência de Campo).
  *
  * Fluxo: credencial do HUB neste aparelho -> baixa o dados.json (sempre da rede; cópia CIFRADA no cache para abrir sem rede) -> abre com
  * cripto.js -> desenha. Confere de novo no intervalo que a pessoa escolher (padrão 5 min) e ao voltar para o app. Nada aberto é guardado
  * no aparelho: só o dados.json cifrado e as escolhas da tela (regional, produto, tema, intervalo).
  *
  * A faixa de cada entidade vem PRONTA do MAPI (regras do CO, radar_app.py): este app só apresenta (recortes em radar.js).
- * Áreas: Visão geral (volume acumulado, curva intra-hora, comparativo regional, produtos, abrangência) e Mapas (Regional → Cluster →
- * Cidade/AT → OLT, com busca, filtro de faixa, CSV, cópia e PNG).
+ * Áreas: Visão geral (volume acumulado, evolução do dia, comparativo regional, produtos, abrangência) e Mapa (Leaflet: Regional → Cluster →
+ * Cidade/AT → OLT; cidades posicionadas pela tabela do IBGE, municipios.js), com tabelas exportáveis (PNG, cópia, CSV) e o botão Enviar.
  */
 (function () {
   'use strict';
 
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '2.0.0';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -19,7 +19,7 @@
   const CACHE_DADOS = 'co-radar-dados';          // última cópia (CIFRADA) do dados.json, para abrir sem rede
   const POR_PAGINA = 25;
 
-  const K = window.RDCripto, L = window.RDLogica;
+  const K = window.RDCripto, L = window.RDLogica, IBGE = window.MUNICIPIOS_IBGE || null;
   const BASE = (function () {
     const b = String((window.RADAR_CONFIG && window.RADAR_CONFIG.dados) || '').trim();
     if (!b) return '';
@@ -35,8 +35,9 @@
   const ler = k => { try { return localStorage.getItem(PREF + k); } catch (e) { return null; } };
 
   let bruto = null, base = null, cred = null, gerado = null, ultimoCarregar = 0;
-  const tela = { regional: ler('regional') || '', produto: ler('produto') || 'GERAL', area: 'geral', tipo: 'FAIXA',
-    caminho: [], busca: '', faixa: '', pg: 0 };
+  const tela = { regional: ler('regional') || '', produto: ler('produto') || 'GERAL', area: 'geral', tipo: 'ACUMULADO', foco: null,
+    caminho: [], busca: '', faixa: '', pg: 0, ordem: 'volume', detalhe: 'essencial',
+    cartao: ler('cartao') === 'cards' ? 'cards' : 'faixa', abrangencia: ler('abrangencia') === 'cards' ? 'cards' : 'consolidado' };
 
   // ---------- dados ----------
   async function baixar() {
@@ -122,137 +123,473 @@
     desenhar();
   }
 
-  function marcarOffline(sim) {
-    const o = $('offline');
-    o.hidden = !sim;
-    o.textContent = sim ? 'Sem conexão: mostrando os últimos dados abertos.' : '';
-  }
+  function marcarOffline(sim) { offline = !!sim; }
 
   function telaAviso(icone, titulo, texto, comHub) {
-    $('controles').hidden = true; $('auto').hidden = true; $('atraso').hidden = true; $('sub').textContent = '';
-    $('conteudo').innerHTML = `<div class="aviso-tela"><div class="ico" aria-hidden="true">${icone}</div><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
+    $('nav').hidden = true; $('btCompartilhar').hidden = true;
+    $('content').innerHTML = `<div class="aviso-tela"><div class="ico" aria-hidden="true">${icone}</div><h2>${esc(titulo)}</h2><p>${esc(texto)}</p>
       ${comHub && !MODO_MAPI ? `<a class="bt" href="${esc(HUB_URL)}">Abrir o HUB</a>` : '<button type="button" class="bt" id="btTentar">Tentar de novo</button>'}</div>`;
     const t = $('btTentar'); if (t) t.onclick = () => { ultimoCarregar = Date.now(); carregar(); };
   }
 
-  // ---------- peças ----------
-  const selo = o => `<span class="st ${esc(o.st)}">● ${esc(L.ROTULO[o.st] || o.st)}</span>`;
-  const vazio = (t = 'Nenhum registro neste recorte.') => `<div class="vazio">${esc(t)}</div>`;
-  const massiva = o => o.mv == null ? 'Desconhecido' : o.mv ? 'Sim' : 'Não';
-  const cobertura = o => o.vd === 0 && o.cm != null ? `${fmt(o.cm)}/${fmt(o.n)}` : '—';
+  // ---------- peças (desenho do modelo V15 "Consolidação": topo roxo, filtros no cartão, seções, navegação embaixo) ----------
+  const COR_ST = { N: 'green', A: 'amber', D: 'red', S: 'gray' };
+  const TXT_ST = { N: 'Dentro do esperado', A: 'Acima do esperado', D: 'Acima do limite', S: 'Sem baseline' };
+  const cls = o => COR_ST[o && o.st] || 'gray';
+  const I = n => `<svg class="ico" aria-hidden="true"><use href="#${n}"/></svg>`;
+  const fmtDelta = v => v == null ? '—' : (v > 0 ? '+' : '') + fmt(v);
+  const fmtp = v => v == null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+  const nomeProduto = p => p === 'TV' ? 'TV' : String(p).charAt(0) + String(p).slice(1).toLowerCase();
+  // nome para a tela: "SAO PAULO" -> "Sao Paulo"; siglas de até 2 letras e códigos com número ficam como vieram
+  const MINUSC = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+  const bonito = s => /\d/.test(String(s || '')) ? String(s) : String(s || '').toLowerCase().replace(/[^\s-]+/g, (w, i) => w.length <= 2 && !MINUSC.has(w) ? w.toUpperCase()
+    : (i && MINUSC.has(w)) ? w : w.charAt(0).toUpperCase() + w.slice(1));
+  const nomeDe = o => o.g === 'NACIONAL' ? 'Brasil' : o.g === 'OLT' ? String(o.id) : bonito(o.id);
   const nomeNivel = { REGIONAL: 'Regionais', CLUSTER: 'Clusters', LOCALIDADE: 'Cidades / ATs', OLT: 'OLTs' };
+  const nomeTipo = { NACIONAL: 'Brasil', REGIONAL: 'Regional', CLUSTER: 'Cluster', CIDADE: 'Cidade', AT: 'AT', OLT: 'OLT' };
+  const pill = o => `<span class="pill ${cls(o)}"><i class="dot"></i>${esc(TXT_ST[o.st] || '—')}</span>`;
+  const band = o => `<span class="band ${cls(o)}"><i class="dot"></i>${esc(L.ROTULO[o.st] || o.st)}</span>`;
+  const vazio = (t = 'Nenhum registro neste recorte.') => `<p class="note">${esc(t)}</p>`;
+  const massiva = o => o.mv == null ? '—' : o.mv ? 'Sim' : 'Não';
+  const cobertura = o => o.cm != null && o.n != null ? `${fmt(o.cm)}/${fmt(o.n)}` : '—';
+  const seg = (k, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-set="${k}" data-val="${v}" class="${tela[k] === v ? 'on' : ''}" aria-pressed="${tela[k] === v}">${l}</button>`).join('')}</div>`;
+  const heading = (t, extra = '') => `<div class="section-top"><h3>${t}</h3>${extra}</div>`;
+  const metric = (l, v, n = '') => `<div class="metric"><small>${l}</small><strong>${v}</strong>${n ? `<div class="micro">${n}</div>` : ''}</div>`;
+  const corteHM = () => (bruto.corte || '').slice(11, 16);
+  const dataBr = () => (bruto.data || '').split('-').reverse().join('/');
+  const hojeSP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const filtroReg = () => tela.regional ? (o => o.r === tela.regional) : null;
+  let offline = false;
 
-  function grafico(pontos) {
-    if (!pontos.length) return vazio();
-    const W = 660, H = 205, Lm = 44, R = 16, T = 14, B = 32;
-    const m = Math.max(1, ...pontos.flatMap(p => [p.n, p.esp || 0, p.lim || 0]));
-    const X = i => Lm + i * (W - Lm - R) / Math.max(1, pontos.length - 1), Y = v => H - B - v / m * (H - B - T);
-    const linha = (k, cor, larg, tracejado) => {
-      let d = '', ok = false;
-      pontos.forEach((p, i) => { if (p[k] == null) { ok = false; return; } d += `${ok ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p[k]).toFixed(1)} `; ok = true; });
-      return `<path d="${d}" stroke="${cor}" fill="none" stroke-width="${larg}"${tracejado ? ' stroke-dasharray="5 4"' : ''}/>`;
-    };
-    const passo = Math.max(1, Math.ceil(pontos.length / 6));
-    return `<svg class="graf" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução de entrantes, esperado e limite">
-      ${[0, .25, .5, .75, 1].map(f => `<line x1="${Lm}" x2="${W - R}" y1="${Y(m * f)}" y2="${Y(m * f)}" stroke="var(--line)"/><text x="${Lm - 6}" y="${Y(m * f) + 4}" text-anchor="end" fill="var(--muted)" font-size="11">${fmt(Math.round(m * f))}</text>`).join('')}
-      ${linha('esp', 'var(--muted)', 1.5, true)}${linha('lim', 'var(--red)', 1.5, true)}${linha('n', 'var(--purple)', 3, false)}
-      ${pontos.map((p, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.n).toFixed(1)}" r="${p.st === 'D' ? 3.6 : 2}" fill="${p.st === 'D' ? 'var(--red)' : 'var(--purple)'}"><title>${esc(p.fim)} · ${fmt(p.n)} BDs</title></circle>`).join('')}
-      ${pontos.map((p, i) => i === 0 || i === pontos.length - 1 || i % passo === 0 ? `<text x="${X(i).toFixed(1)}" y="${H - 10}" text-anchor="${i === pontos.length - 1 ? 'end' : 'middle'}" fill="var(--muted)" font-size="11">${esc(p.fim)}</text>` : '').join('')}
-    </svg><div class="legenda"><span><i style="background:var(--purple)"></i>Entrantes</span><span><i style="background:var(--muted)"></i>Esperado</span><span><i style="background:var(--red)"></i>Limite</span></div>`;
+  // topo da página (faixa roxa) + filtros
+  function intro() {
+    const home = tela.area === 'geral', atr = L.atrasado(bruto);
+    const quando = bruto.data === hojeSP() ? 'Hoje' : dataBr();
+    const corte = atr == null ? `<i></i> ${esc(quando)} · último corte <b>${esc(corteHM())}</b>`
+      : `<i class="atr"></i> Dados atrasados · último corte <b>${esc(quando === 'Hoje' ? corteHM() : dataBr() + ' ' + corteHM())}</b>${atr < 1440 ? ` (há ${atr >= 60 ? Math.floor(atr / 60) + ' h ' : ''}${atr % 60} min)` : ''}`;
+    return `<div class="page-intro mock-intro hybrid-exec-intro"><div class="mock-mast"><div class="ref-eyebrow">${home ? 'VISÃO EXECUTIVA' : 'MONITORAMENTO'}</div>
+      <h2>${home ? 'Radar de operações' : 'Mapa de entrantes'}</h2><p>${home ? 'O que precisa da sua atenção agora?' : 'Explore os desvios por regional e nível.'}</p>
+      <div class="mast-cut">${corte}</div>${offline ? '<div class="mast-alerta" role="status">Sem conexão: mostrando os últimos dados abertos.</div>' : ''}
+      ${bruto.regras && bruto.regras.classificacao === 'banco' ? '<div class="mast-tag">faixa do banco</div>' : ''}</div>${filtros()}</div>`;
+  }
+  function filtros() {
+    const regs = [['', 'Brasil'], ...base.regionais.map(r => [r, bonito(r)])];
+    return `<div class="filters mock-filters"><label class="native-field"><span>Regional</span><select id="regional" data-native-region aria-label="Regional">${regs.map(([k, l]) => `<option value="${esc(k)}" ${tela.regional === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <div class="native-field native-product"><span>Produto</span><div class="chips product" role="group" aria-label="Produto">${base.produtos.map(p => `<button type="button" data-produto="${esc(p)}" class="${tela.produto === p ? 'on' : ''}" aria-pressed="${tela.produto === p}">${esc(nomeProduto(p))}</button>`).join('')}</div></div></div>`;
   }
 
-  function tabela(linhas, tipo) {
-    if (!linhas.length) return vazio();
-    const olt = tipo === 'OLT', reg = tipo === 'regional', clicavel = !olt;
-    return `<div class="tablewrap"><table><thead><tr><th>${olt ? 'OLT' : reg ? 'Regional' : 'Entidade'}</th><th class="num">BDs</th>
-      ${olt ? '<th>Massiva</th><th>Cobertura</th>' : ''}<th class="num">Vs. esp.</th><th class="num">Vs. lim.</th>${reg ? '<th class="num">OLTs desv.</th>' : ''}<th>Faixa</th></tr></thead>
-      <tbody>${linhas.map(o => `<tr${clicavel ? ` class="clicavel" data-e="${o.e}" tabindex="0"` : ''}><td><b>${esc(o.id)}</b></td><td class="num">${fmt(o.n)}</td>
-        ${olt ? `<td>${massiva(o)}</td><td>${cobertura(o)}</td>` : ''}
-        <td class="num ${esc(o.st)}"><b>${pct(o.pesp)}</b><br><small>${fmt(o.desp)}</small></td><td class="num"><b>${pct(o.plim)}</b><br><small>${fmt(o.dlim)}</small></td>
-        ${reg ? `<td class="num">${fmt(o.oltsDesvio)}</td>` : ''}<td>${selo(o)}</td></tr>`).join('')}</tbody></table></div>`;
+  // régua: verde até o esperado, âmbar até o limite, vermelho depois; a marca branca é o entrante
+  function gauge(o) {
+    if (o.lim == null || o.esp == null) return '';
+    const max = Math.max(o.n, o.lim, o.esp, 1) * 1.15, ref = 100 * o.esp / max, lim = 100 * o.lim / max, obs = 100 * o.n / max;
+    return `<div class="gauge" role="img" aria-label="Entrantes ${fmt(o.n)}, esperado ${fmt(o.esp)}, limite ${fmt(o.lim)}"><div class="rail" style="--r:${ref}%;--l:${lim}%;--o:${obs}%"><span style="width:${ref}%"></span><span style="width:${lim - ref}%"></span><span style="width:${100 - lim}%"></span><div class="filled-rail"></div><i class="mark amber" style="left:${ref}%" title="Esperado"></i><i class="mark red" style="left:${lim}%" title="Limite"></i><i class="mark obs" style="left:${obs}%" title="Entrantes"></i></div><div class="gscale"><span>0</span><span>${fmt(max)}</span></div></div>`;
   }
-
-  function abrangenciaHTML(a) {
-    const o = a.OLT || { desvio: 0, comBaseline: 0 }, p = o.comBaseline ? 100 * o.desvio / o.comBaseline : 0;
-    const sem = Object.values(a).reduce((s, x) => s + x.semBaseline, 0);
-    return `<div class="cobertura"><div class="anel" style="--p:${p.toFixed(1)}%"><div><b>${o.comBaseline ? p.toFixed(1).replace('.', ',') + '%' : '—'}</b><small>OLTs</small><small>${o.desvio}/${o.comBaseline}</small></div></div>
-      <div>${[['Regionais', a.REGIONAL], ['Clusters', a.CLUSTER], ['Cidades / ATs', a.LOCALIDADE]].filter(x => x[1]).map(([rot, x]) => `<div class="barrow"><div><span>${rot}</span><b>${x.desvio}/${x.comBaseline}</b></div>
-        <div class="track"><i style="width:${x.comBaseline ? 100 * x.desvio / x.comBaseline : 0}%"></i></div></div>`).join('')}</div></div>
-      <p class="nota">Em desvio entre as entidades com baseline. Sem baseline: ${fmt(sem)} (todos os níveis).</p>`;
+  function deltaPair(o) {
+    return `<div class="delta-pair">${[['esperado', o.esp, o.pesp, o.desp, 'amber'], ['limite superior', o.lim, o.plim, o.dlim, 'red']].map(([rot, ref, p, d, cor]) =>
+      `<div class="delta-box"><small>Vs. ${rot}</small><strong class="${ref == null ? '' : o.n > ref ? cor : 'green'}">${pct(p)}</strong><span>${fmtDelta(d)} BDs</span></div>`).join('')}</div>`;
   }
 
   // ---------- Visão geral ----------
-  function telaGeral() {
-    const reg = tela.regional, p = tela.produto, c = L.card(base, reg, p);
-    const pontos = L.serie(base, reg, p, tela.tipo), comp = L.comparativo(base, p), mix = L.produtos(base, reg);
-    const filtroReg = reg ? (o => o.r === reg) : null;
-    const ult = pontos[pontos.length - 1];
-    return `<section class="panel"><div class="head"><h2>Volume acumulado · ${esc(reg || 'Brasil')}</h2></div>
-        ${c ? `<div class="statline"><div class="hero num">${fmt(c.n)}</div>${selo(c)}</div><div class="grid2">
-          <div class="metric"><small>Esperado</small><strong class="num">${fmt(c.esp)}</strong><b class="${esc(c.st)}">${pct(c.pesp)}</b> <small>${fmt(c.desp)} BDs</small></div>
-          <div class="metric"><small>Limite superior</small><strong class="num">${fmt(c.lim)}</strong><b class="${c.lim != null && c.n > c.lim ? 'D' : 'N'}">${pct(c.plim)}</b> <small>${fmt(c.dlim)} BDs</small></div></div>` : vazio()}
-      </section>
-      <section class="panel"><div class="head"><h2>Evolução intra-hora</h2><div class="chips" role="group" aria-label="Tipo">
-          <button type="button" data-tipo="FAIXA" aria-pressed="${tela.tipo === 'FAIXA'}">Individual</button>
-          <button type="button" data-tipo="ACUMULADO" aria-pressed="${tela.tipo === 'ACUMULADO'}">Acumulado</button></div></div>
-        ${grafico(pontos)}<p class="nota">Faixas de 30 min. Faixa parcial: ${ult && !ult.completa ? esc(ult.ini + '–' + ult.fim) : 'nenhuma'}.</p></section>
-      <section class="panel"><div class="head"><h2>Comparativo regional</h2></div>${tabela(comp, 'regional')}
-        <p class="nota">Todas as regionais, no produto escolhido. Toque numa regional para abrir o mapa dela.</p></section>
-      <section class="panel"><div class="head"><h2>Composição por produto</h2></div>
-        ${mix.itens.map(x => `<div class="barrow"><div><span>${esc(x.p)}</span><b>${fmt(x.n)} · ${x.pct == null ? '—' : String(x.pct).replace('.', ',')}%</b></div>
-          <div class="track"><i style="width:${x.pct || 0}%"></i></div></div>`).join('') || vazio()}
-        <p class="nota">Participação na soma de BANDA, TV e VOZ (não no GERAL).</p></section>
-      <section class="panel"><div class="head"><h2>Abrangência das anomalias</h2></div>${abrangenciaHTML(L.abrangencia(base, p, filtroReg))}</section>`;
+  function hero(c) {
+    const t = seg('cartao', [['faixa', 'Faixa'], ['cards', 'Cards']]), k = bruto.regras && bruto.regras.fator_sigma;
+    if (!c) return `<section class="section hero block bds-volume v10-volume wide">${heading('Volume acumulado')}${vazio()}</section>`;
+    return `<section class="section hero block bds-volume v10-volume wide"><div class="hero-title"><h3>Volume acumulado</h3>${t}</div>
+      ${tela.cartao === 'cards' ? `<div class="bds-kpis"><div class="bds-kpi main"><small>ENTRANTES</small><strong>${fmt(c.n)}</strong>${pill(c)}</div>
+        <div class="bds-kpi ref"><small>ESPERADO</small><strong>${fmt(c.esp)}</strong><div class="micro">Média histórica</div></div>
+        <div class="bds-kpi limit"><small>LIMITE SUPERIOR</small><strong>${fmt(c.lim)}</strong><div class="micro">${k ? `Média + ${String(k).replace('.', ',')}σ` : 'Limite'}</div></div></div>`
+      : `<div class="hero-number"><div><div class="big">${fmt(c.n)}</div><div class="muted">BDs entrantes · acumulado</div></div><div class="right">${pill(c)}</div></div>
+        ${gauge(c)}<div class="three v10-thresholds">${metric('Esperado', fmt(c.esp))}${metric('Limite superior', fmt(c.lim))}</div>`}
+      ${deltaPair(c)}</section>`;
   }
 
-  // ---------- Mapas ----------
-  function recorteMapa() {
-    return L.mapa(base, { regional: tela.regional, caminho: tela.caminho, p: tela.produto, busca: tela.busca, faixa: tela.faixa });
+  const minutos = hm => { const m = /^(\d\d):(\d\d)/.exec(hm || ''); return m ? +m[1] * 60 + +m[2] : 0; };
+  function plot(pts, foco, acc) {
+    const sc = $('content'), cs = getComputedStyle(sc);
+    const W = Math.max(280, Math.floor(sc.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 34)), H = W >= 560 ? 220 : 176;
+    const Lm = 36, R = 10, T = 16, B = 25, fim = Math.max(30, minutos(pts[pts.length - 1].fim) || 30);
+    const mx = Math.max(1, ...pts.flatMap(a => [a.n, a.lim || 0, a.esp || 0]));
+    const b10 = 10 ** Math.floor(Math.log10(mx / 4)), passo = [1, 2, 5, 10].map(x => x * b10).find(x => x >= mx / 4) || b10 * 10, max = passo * 4;
+    const X = a => Lm + (W - Lm - R) * minutos(a.fim) / fim, Y = v => H - B - (H - B - T) * v / max;
+    const caminho = k => { let d = '', ok = false; pts.forEach(a => { if (a[k] == null) { ok = false; return; } d += `${ok ? 'L' : 'M'}${X(a).toFixed(1)},${Y(a[k]).toFixed(1)} `; ok = true; }); return d; };
+    const linhas = Array.from({ length: 5 }, (_, i) => `<line x1="${Lm}" x2="${W - R}" y1="${Y(i * passo)}" y2="${Y(i * passo)}" class="gridline"/><text x="${Lm - 5}" y="${Y(i * passo) + 3}" text-anchor="end" class="axis">${i * passo >= 1000 ? fmtp(i * passo / 1000).replace('%', 'k') : fmt(i * passo)}</text>`).join('');
+    const ph = [1, 2, 3, 4, 6].find(h => fim / 60 / h <= 4) || 6;
+    const ticks = [];
+    for (let h = 0; h * 60 <= fim; h += ph) ticks.push(h);
+    const marcas = ticks.map(h => `<text x="${Lm + (W - Lm - R) * h * 60 / fim}" y="${H - 6}" text-anchor="${h === 0 ? 'start' : 'middle'}" class="axis">${String(h).padStart(2, '0')}h</text>`).join('')
+      + (fim - ticks[ticks.length - 1] * 60 >= 45 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end" class="axis">${esc(pts[pts.length - 1].fim)}</text>` : '');
+    const area = caminho('n') + ` L${X(pts[pts.length - 1]).toFixed(1)},${H - B} L${X(pts[0]).toFixed(1)},${H - B}Z`;
+    const f = pts[foco], xx = X(f), yy = Y(f.n);
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${acc ? 'Evolução acumulada' : 'Evolução a cada 30 minutos'} até ${esc(corteHM())}"><defs><linearGradient id="fill-chart" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".2"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".015"/></linearGradient></defs>
+      ${linhas}${marcas}<path d="${caminho('esp')}" fill="none" stroke="var(--ref)" stroke-width="1.4" stroke-dasharray="4 3"/><path d="${caminho('lim')}" fill="none" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".8"/>
+      <path d="${area}" fill="url(#fill-chart)"/><path d="${caminho('n')}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+      ${pts.map(a => a.st === 'D' ? `<circle cx="${X(a).toFixed(1)}" cy="${Y(a.n).toFixed(1)}" r="2.6" fill="var(--red)"/>` : '').join('')}
+      <line x1="${xx}" x2="${xx}" y1="${T}" y2="${H - B}" stroke="var(--accent)" opacity=".6"/><circle cx="${xx}" cy="${yy}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="1.5"/></svg>`;
   }
+  function evolucao() {
+    const acc = tela.tipo === 'ACUMULADO', pts = L.serie(base, tela.regional, tela.produto, tela.tipo);
+    const t = seg('tipo', [['ACUMULADO', 'Acumulado'], ['FAIXA', '30 min']]);
+    if (!pts.length) return `<section class="section block chart-section wide">${heading('Evolução do dia', t)}${vazio()}</section>`;
+    const foco = tela.foco == null || tela.foco >= pts.length ? pts.length - 1 : Math.max(0, tela.foco), m = pts[foco], ult = pts[pts.length - 1];
+    return `<section class="section block chart-section wide">${heading('Evolução do dia', t)}
+      <div class="chart-focus"><div><div class="muted">${esc(acc ? pts[0].ini : m.ini)}–${esc(m.fim)}${m.completa ? '' : ' (parcial)'}</div><b>${fmt(m.n)}</b> <span class="micro">entrantes</span> ${m.st ? band(m) : ''}</div></div>
+      ${plot(pts, foco, acc)}<div class="legend"><span><i></i>Entrantes</span><span><i class="ref"></i>Esperado</span><span><i class="lim"></i>Limite superior</span></div>
+      <input class="chart-scrub" aria-label="Explorar horário do gráfico" type="range" min="0" max="${pts.length - 1}" value="${foco}" id="scrub">
+      <div class="row micro"><span>${esc(pts[0].fim)}</span><span>Explore os cortes</span><span>${esc(ult.fim)}</span></div>
+      <div class="three" style="margin-top:12px">${metric('Entrantes', fmt(m.n))}${metric('Esperado', fmt(m.esp))}${metric('Limite', fmt(m.lim))}</div>
+      <p class="note">${acc ? 'Acumulado do dia' : 'Faixas de 30 minutos'} até o corte das ${esc(corteHM())}${ult.completa ? '' : ` (a última faixa, ${esc(ult.ini)}–${esc(ult.fim)}, é parcial)`}. Esperado e limite vêm do histórico; não são projeção.</p></section>`;
+  }
+
+  const ordenar = (lista, p) => [...lista].sort((a, b) => tela.ordem === 'delta' ? (b.pesp ?? -Infinity) - (a.pesp ?? -Infinity)
+    : tela.ordem === 'olt' ? L.oltsDe(base, p, b) - L.oltsDe(base, p, a) || b.n - a.n : b.n - a.n);
+
+  // tabela de entidades (o "comparativo" do modelo): toque numa linha aprofunda; OLT é o último nível
+  function tabelaCompleta(linhas, comOlts) {
+    const folha = linhas.length > 0 && linhas.every(o => o.g === 'OLT'), p = tela.produto;
+    return `<div class="table-wrap"><table class="table v10-table ${folha ? 'olt-terminal-table' : ''}"><thead><tr><th>Recorte</th><th>Entr.</th>${folha ? '<th>Massiva</th><th>Cobertura</th>' : ''}<th>Esperado</th><th>Limite</th><th>Δ esperado</th><th>Δ limite</th>${comOlts ? '<th>OLTs*</th>' : ''}<th>Faixa de desvio</th></tr></thead>
+      <tbody>${linhas.map(o => `<tr ${folha ? 'class="olt-terminal"' : `data-e="${o.e}" tabindex="0" role="button" aria-label="Abrir ${esc(nomeDe(o))}" class="${o.g === 'REGIONAL' && o.r === tela.regional ? 'selected' : ''}"`}>
+        <td>${esc(nomeDe(o))}${folha ? '' : ' ›'}</td><td><b>${fmt(o.n)}</b></td>
+        ${folha ? `<td><span class="massiva-tag ${o.mv ? 'linked' : ''}">${massiva(o)}</span></td><td class="massiva-count"><b>${cobertura(o)}</b></td>` : ''}
+        <td>${fmt(o.esp)}</td><td>${fmt(o.lim)}</td><td><b class="v11-delta ${cls(o)}">${pct(o.pesp)}</b><small>${fmtDelta(o.desp)} BDs</small></td>
+        <td><b class="v11-delta ${cls(o)}">${pct(o.plim)}</b><small>${fmtDelta(o.dlim)} BDs</small></td>${comOlts ? `<td class="olt-neutral">${fmt(L.oltsDe(base, p, o))}</td>` : ''}
+        <td>${band(o)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  // exportação: a tabela inteira do recorte (todas as linhas filtradas), no aparelho da pessoa
+  const exportaveis = new Map();
+  const ferramentas = id => `<div class="export-tools"><button type="button" data-export="png" data-table-id="${id}" title="Gerar imagem da tabela">▧ Imagem PNG</button><button type="button" data-export="copy" data-table-id="${id}">▤ Copiar tabela</button><button type="button" data-export="csv" data-table-id="${id}">↓ CSV</button></div>`;
+  function tabela(linhas, id, titulo, comOlts) {
+    exportaveis.set(id, { linhas, titulo, comOlts, escopo: recorteTxt() });
+    return ferramentas(id) + (linhas.length ? tabelaCompleta(linhas, comOlts) : vazio());
+  }
+
+  function comparativo() {
+    const comp = ordenar(L.comparativo(base, tela.produto), tela.produto), nd = comp.filter(o => o.st === 'D').length;
+    return `<section class="section wide">${heading('Comparativo regional', `<span class="micro">${nd}/${comp.length} em desvio</span>`)}
+      <div class="row"><span class="muted">Acumulado · todas</span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
+      ${tabela(comp, 'regional', 'Comparativo regional', true)}
+      <p class="note">* OLTs acima do próprio limite. Toque em uma regional para abrir o mapa dela. Deslize a tabela para ver todas as colunas.</p></section>`;
+  }
+
+  function produtosResumo() {
+    const mix = L.produtos(base, tela.regional), ordem = ['BANDA', 'TV', 'VOZ'], itens = mix.itens.sort((a, b) => ordem.indexOf(a.p) - ordem.indexOf(b.p));
+    const cor = p => `var(--mix${ordem.indexOf(p) + 1})`;
+    if (!itens.length) return '';
+    return `<section class="section wide product-summary">${heading('Composição por produto', '<span class="micro">Acumulado · todos os produtos</span>')}
+      <div class="mixbar">${itens.map(o => `<i style="width:${o.pct || 0}%;background:${cor(o.p)}"></i>`).join('')}</div>
+      <div class="product-summary-list">${itens.map(o => `<button type="button" class="product-summary-row ${tela.produto === o.p ? 'on' : ''}" data-produto="${esc(o.p)}">
+        <div class="row"><b><i class="dot" style="color:${cor(o.p)}"></i> ${esc(nomeProduto(o.p))}</b>${band(o)}</div>
+        <div class="row"><strong>${fmt(o.n)} <small>BDs</small></strong><span class="muted">${fmtp(o.pct)} do total</span></div>
+        <div class="prodvalues"><div><small>Esperado</small><b>${fmt(o.esp)}</b></div><div><small>Limite</small><b>${fmt(o.lim)}</b></div><div><small>Δ esperado</small><b>${pct(o.pesp)}</b></div></div></button>`).join('')}</div>
+      <p class="note">Participação na soma de Banda, TV e Voz ${tela.regional ? 'da regional escolhida' : 'do Brasil'}. Toque para aplicar o filtro na visão geral.</p></section>`;
+  }
+
+  function anel(n, total, extra = '') {
+    const p = total ? 100 * n / total : 0;
+    return `<div class="ring" style="--percent:${p}%;--ring-color:${n ? 'var(--red)' : 'var(--accent)'}" role="img" aria-label="${n} de ${total} em desvio"><div>${total ? fmtp(p) : '—'}${extra ? `<small>${extra}</small>` : ''}</div></div>`;
+  }
+  function abrangencia(a, titulo = 'Abrangência das anomalias') {
+    const niveis = [['OLT', 'OLTs', 'server'], ['REGIONAL', 'Regionais', 'map'], ['CLUSTER', 'Clusters', 'network'], ['LOCALIDADE', 'Cidades / ATs', 'pin']]
+      .map(([k, l, ic]) => Object.assign({ l, ic }, a[k] || { desvio: 0, comBaseline: 0, semBaseline: 0 }));
+    const sem = niveis.reduce((s, x) => s + (x.semBaseline || 0), 0), o = niveis[0];
+    const barra = x => `<div class="track"><i style="width:${x.comBaseline ? 100 * x.desvio / x.comBaseline : 0}%;background:${x.desvio ? 'var(--red)' : 'var(--accent)'}"></i></div>`;
+    const corpo = tela.abrangencia === 'cards'
+      ? `<div class="alt-kpis coverage-tiles">${niveis.map(x => `<div class="alt-kpi"><div class="alt-kpi-label"><span class="tile-icon ${x.desvio ? 'red' : ''}">${I(x.ic)}</span><span>${x.l} em desvio</span></div><div class="alt-kpi-value">${x.desvio}<small> / ${x.comBaseline}</small></div>${barra(x)}</div>`).join('')}</div>`
+      : `<div class="olt-focus">${anel(o.desvio, o.comBaseline, 'em desvio')}<div><div class="label">OLTs desviadas</div><div class="value">${o.desvio}<small> / ${o.comBaseline}</small></div></div></div>
+        <div class="coverage-grid">${niveis.slice(1).map(x => `<div class="coverage-item"><div class="muted">${x.l}</div><div class="n">${x.desvio}<small> / ${x.comBaseline}</small></div>${barra(x)}</div>`).join('')}</div>`;
+    return `<section class="section block coverage ${tela.abrangencia === 'cards' ? 'alt-coverage' : ''}">${heading(titulo, seg('abrangencia', [['consolidado', 'Consolidado'], ['cards', 'Cards']]))}
+      <div class="muted">Entidades acima do próprio limite · acumulado</div>${corpo}
+      <p class="note">Contam só as entidades com histórico (baseline). Sem baseline: ${fmt(sem)}.</p></section>`;
+  }
+
+  function telaGeral() {
+    const c = L.card(base, tela.regional, tela.produto);
+    return `<div class="view v10-home">${hero(c)}${evolucao()}${comparativo()}${produtosResumo()}${abrangencia(L.abrangencia(base, tela.produto, filtroReg()))}${rodapeHTML()}</div>`;
+  }
+
+  // ---------- Mapa ----------
+  function recorteMapa() {
+    const olt = L.nivelDoMapa(tela.regional, tela.caminho) === 'OLT';
+    return L.mapa(base, { regional: tela.regional, caminho: tela.caminho, p: tela.produto, busca: olt ? tela.busca : '', faixa: tela.faixa });
+  }
+  // a entidade "de cima" do recorte (Brasil, a regional, o cluster ou a cidade/AT escolhidos)
+  function atual() {
+    const ult = tela.caminho[tela.caminho.length - 1];
+    if (ult) return L.entidade(base, ult.e, tela.produto);
+    return L.card(base, tela.regional, tela.produto);
+  }
+  const recorteTxt = () => `${tela.regional ? bonito(tela.regional) : 'Brasil'}${tela.caminho.length ? ' › ' + tela.caminho.map(nomeDe).join(' › ') : ''}`;
 
   function telaMapa() {
-    const m = recorteMapa(), paginas = Math.max(1, Math.ceil(m.linhas.length / POR_PAGINA));
-    tela.pg = Math.min(tela.pg, paginas - 1);
-    const pagina = m.linhas.slice(tela.pg * POR_PAGINA, (tela.pg + 1) * POR_PAGINA), ultimo = m.nivel === 'OLT';
-    return `<section class="panel"><div class="head"><h2>Distribuição por ${esc(nomeNivel[m.nivel])}</h2></div>
-        <div class="trilha"><button type="button" data-trilha="0">${esc(tela.regional || 'Brasil')}</button>${tela.caminho.map((o, i) => `<button type="button" data-trilha="${i + 1}">${esc(o.id)}</button>`).join('')}</div>
-        <div class="ferramentas"><input id="busca" type="search" placeholder="Buscar entidade" value="${esc(tela.busca)}" aria-label="Buscar entidade">
-          <select id="faixaFiltro" aria-label="Faixa"><option value="">Todas as faixas</option>${['D', 'A', 'N', 'S'].map(s => `<option value="${s}" ${tela.faixa === s ? 'selected' : ''}>${esc(L.ROTULO[s])}</option>`).join('')}</select></div>
-        <p class="nota">${fmt(m.linhas.length)} ${m.linhas.length === 1 ? 'entidade' : 'entidades'} · ordem: mais acima do esperado primeiro · ${ultimo ? 'último nível' : 'toque para aprofundar'}</p>
-        <div class="mapgrid">${pagina.slice(0, 12).map(o => `<div class="node ${esc(o.st)}"${ultimo ? '' : ` role="button" tabindex="0" data-e="${o.e}"`}><strong>${esc(o.id)}</strong>
-          <div class="vol num">${fmt(o.n)}</div>${selo(o)}${ultimo ? `<small>Massiva: ${massiva(o)}</small><small>Cobertura: ${cobertura(o)}</small>` : ''}</div>`).join('')}</div>
-        ${tabela(pagina, ultimo ? 'OLT' : m.nivel)}
-        <div class="pager"><button type="button" id="ant" ${tela.pg === 0 ? 'disabled' : ''}>‹ Anterior</button><small>${tela.pg + 1} / ${paginas}</small>
-          <button type="button" id="prox2" ${tela.pg >= paginas - 1 ? 'disabled' : ''}>Próxima ›</button></div>
-        <div class="ferramentas" style="margin-top:12px"><button type="button" id="btCsv">CSV da lista</button><button type="button" id="btCopiar">Copiar lista</button><button type="button" id="btPng">Salvar PNG (página)</button></div>
-        <p class="nota" id="msgExport" role="status"></p></section>
-      <section class="panel"><div class="head"><h2>Abrangência do recorte</h2></div>${abrangenciaHTML(m.abrangencia)}</section>`;
+    const m = recorteMapa(), cur = atual(), olt = m.nivel === 'OLT';
+    const todos = L.mapa(base, { regional: tela.regional, caminho: tela.caminho, p: tela.produto }).linhas;   // sem filtro de faixa (contagem dos botões)
+    const conta = s => todos.filter(o => o.st === s).length;
+    const crumb = `<div class="crumb"><button type="button" data-trilha="0">Brasil</button>${tela.regional ? `<span>›</span><button type="button" data-trilha="1">${esc(bonito(tela.regional))}</button>` : ''}${tela.caminho.map((o, i) => `<span>›</span><button type="button" data-trilha="${i + 2}">${esc(nomeDe(o))}</button>`).join('')}</div>`;
+    const chips = `<div class="mleg2" role="group" aria-label="Filtrar por faixa">${[['D', 'Desvio'], ['A', 'Atenção'], ['N', 'Dentro'], ['S', 'Sem baseline']].filter(([s]) => conta(s)).map(([s, rot]) =>
+      `<button type="button" data-faixa="${s}" class="${tela.faixa === s ? 'on' : ''}" aria-pressed="${tela.faixa === s}"><i class="${COR_ST[s]}"></i><b>${rot}</b><span>${conta(s)}</span></button>`).join('')}</div>`;
+    const semPos = m.linhas.filter(o => !L.posicao(base, IBGE, o)).map(nomeDe);
+    const mapa = `<div class="mapwrap"><div id="mapSlot"></div><div class="mapnet" id="mapaNet" ${semNomes ? '' : 'hidden'}>Sem internet: os nomes das cidades no fundo do mapa não aparecem. O resto funciona.</div>
+      <button type="button" class="mapall" data-act="mapall" aria-label="Enquadrar o recorte">Ver tudo</button></div>${chips}
+      <p class="note">${olt ? 'As OLTs não têm posição no mapa: o círculo é a cidade/AT delas; a lista completa está abaixo.' : `Cada círculo é ${m.nivel === 'REGIONAL' ? 'uma regional' : m.nivel === 'CLUSTER' ? 'um cluster' : 'uma cidade/AT'} na cor da sua faixa; o tamanho acompanha os entrantes. Toque num círculo para ver os números e aprofundar.`}${TOQUE ? ' No celular, arrastar em cima do mapa rola a página; para mexer no mapa, segure meio segundo nele (a borda fica roxa) e toque fora para voltar a rolar.' : ''}${!olt && semPos.length ? ` Sem posição no mapa (só na lista): ${esc(semPos.slice(0, 6).join(', '))}${semPos.length > 6 ? '…' : ''}.` : ''}</p>`;
+    const detalhe = cur && cur.g !== 'NACIONAL' ? `<div class="row map-detalhe"><div><div class="label">${esc(nomeTipo[cur.g] || cur.g)} · Entrantes</div><div class="big" style="font-size:42px">${fmt(cur.n)}</div></div>${pill(cur)}</div>
+      ${gauge(cur)}<div class="three">${metric('Esperado', fmt(cur.esp))}${metric('Limite', fmt(cur.lim))}${metric('Δ vs. esperado', `<span class="${cls(cur)}">${pct(cur.pesp)}</span>`)}</div>
+      <div class="compare"><span>OLTs em desvio no recorte</span><b class="olt-neutral">${fmt(L.oltsDe(base, tela.produto, cur))}</b></div>` : '';
+    const nd = todos.filter(o => o.st === 'D').length;
+    let lista;
+    if (olt) {
+      const paginas = Math.max(1, Math.ceil(m.linhas.length / POR_PAGINA));
+      tela.pg = Math.min(tela.pg, paginas - 1);
+      const pagina = ordenar(m.linhas, tela.produto).slice(tela.pg * POR_PAGINA, (tela.pg + 1) * POR_PAGINA);
+      exportaveis.set('olts', { linhas: ordenar(m.linhas, tela.produto), titulo: 'OLTs', comOlts: false, escopo: recorteTxt() });
+      lista = `<div class="olt-controls so-busca"><input id="busca" type="search" value="${esc(tela.busca)}" placeholder="Buscar OLT" aria-label="Buscar OLT"></div>
+        <div class="olt-toolbar"><span class="muted">${fmt(m.linhas.length)} de ${fmt(todos.length)} OLTs${tela.faixa ? ` · ${esc(L.ROTULO[tela.faixa])}` : ''}</span>${seg('detalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>${ferramentas('olts')}
+        ${tela.detalhe === 'completa' && pagina.length ? tabelaCompleta(pagina, false) : `<div class="table-wrap compact-wrap"><table class="table compact-olt"><thead><tr><th>OLT</th><th>BDs</th><th>Massiva</th><th>Cobertura</th><th>Faixa</th></tr></thead><tbody>${pagina.map(o => `<tr><td>${esc(o.id)}</td><td><b>${fmt(o.n)}</b></td><td><span class="massiva-tag ${o.mv ? 'linked' : ''}">${massiva(o)}</span></td><td class="massiva-count"><b>${cobertura(o)}</b></td><td>${band(o)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma OLT encontrada.</td></tr>'}</tbody></table></div>`}
+        <div class="olt-pages"><button type="button" data-pg="-1" ${tela.pg === 0 ? 'disabled' : ''}>‹ Anterior</button><span>${tela.pg + 1} / ${paginas}</span><button type="button" data-pg="1" ${tela.pg + 1 >= paginas ? 'disabled' : ''}>Próxima ›</button></div>
+        <p class="note">Cobertura: BDs em massiva / BDs entrantes. Último nível de navegação. A exportação leva todas as OLTs filtradas, com todas as colunas.</p>`;
+    } else {
+      lista = `<div class="row"><span class="micro">Acumulado · ${esc(corteHM())}</span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
+        ${tabela(ordenar(m.linhas, tela.produto), 'mapa', nomeNivel[m.nivel], true)}
+        <p class="note">Toque para aprofundar: regional → cluster → cidade/AT → OLT.${tela.faixa ? ` Filtrado: ${esc(L.ROTULO[tela.faixa])} (toque de novo no filtro do mapa para ver todas).` : ''}</p>`;
+    }
+    return `<div class="view"><section class="section wide">${heading(esc(cur && cur.g !== 'NACIONAL' ? nomeDe(cur) : 'Distribuição nacional'), `<span class="micro">Acumulado · ${esc(corteHM())}</span>`)}${crumb}${mapa}${detalhe}</section>
+      <section class="section wide">${heading(nomeNivel[m.nivel], `<span class="micro">${nd}/${todos.length} em desvio</span>`)}${lista}</section>${rodapeHTML()}</div>`;
   }
 
-  // ---------- exportação (só a lista da tela, no aparelho da pessoa) ----------
-  const COLS = [['id', 'Entidade'], ['g', 'Nível'], ['r', 'Regional'], ['cl', 'Cluster'], ['l', 'Localidade'], ['p', 'Produto'], ['n', 'BDs'],
-    ['esp', 'Esperado'], ['lim', 'Limite'], ['pesp', 'Vs. esperado %'], ['plim', 'Vs. limite %'], ['faixa', 'Faixa']];
-  const paraExportar = () => recorteMapa().linhas.map(o => Object.assign({}, o, { faixa: L.ROTULO[o.st] }));
+  function rodapeHTML() {
+    return `<p class="foot wide">${bruto.data === hojeSP() ? 'Hoje' : esc(dataBr())} · corte ${esc(corteHM())} · v${APP_VERSION}${cred && cred.matricula ? ` · entrou pelo HUB (${esc(cred.matricula)})` : ''}</p>`;
+  }
+
+  // ---------- mapa (Leaflet, no estilo do app Dependência de Campo) ----------
+  // Contorno próprio dos estados (funciona sem internet); com internet, os nomes das cidades (Esri) aparecem por cima.
+  const TOQUE = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0;
+  const PALETA_MAPA = {
+    light: { mar: '#cbb6e4', terra: '#ffffff', vizinho: '#efe9f6', divisa: '#c4ade0', destaque: '#a27cc9', fundoDestaque: '#f8f4fc', nomes: 'World_Light_Gray_Reference' },
+    dark: { mar: '#141821', terra: '#252c35', vizinho: '#1c2129', divisa: '#3d4652', destaque: '#b58ee0', fundoDestaque: '#2d2838', nomes: 'World_Dark_Gray_Reference' }
+  };
+  const COR_CIRCULO = { N: '#389d77', A: '#e5ac3f', D: '#d45b70', S: '#8b8491' };
+  let MAP = null, MAPL = null, MAPUF = null, MAPVIZ = null, NOMES = null, MAPON = false, mapFit = true, semNomes = false;
+  const mapEl = document.createElement('div'); mapEl.id = 'mapa'; mapEl.className = 'mapa';
+  const paleta = () => PALETA_MAPA[document.getElementById('device').dataset.theme === 'light' ? 'light' : 'dark'];
+  function iniciarMapa() {
+    if (MAP || typeof window.L === 'undefined') return;
+    const LF = window.L;
+    MAP = LF.map(mapEl, { center: [-15.5, -50], zoom: 4, minZoom: 3, maxZoom: 12, zoomControl: true, attributionControl: true, zoomSnap: .25 });
+    MAP.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+    MAP.createPane('base').style.zIndex = 200;
+    MAP.createPane('nomes').style.zIndex = 250;
+    MAP.getPane('nomes').style.pointerEvents = 'none';
+    const B = window.MAPA_BASE;
+    if (B) {
+      MAPVIZ = LF.geoJSON(B.viz, { pane: 'base', interactive: false }).addTo(MAP);
+      MAPUF = LF.geoJSON(B.ufs, { pane: 'base', interactive: false }).addTo(MAP);
+      MAP.attributionControl.addAttribution('Contornos: IBGE');
+    }
+    MAPL = LF.layerGroup().addTo(MAP);
+    MAP.on('tileerror', () => { semNomes = true; const a = document.getElementById('mapaNet'); if (a) a.hidden = false; });
+    MAP.on('tileload', () => { if (semNomes) { semNomes = false; const a = document.getElementById('mapaNet'); if (a) a.hidden = true; } });
+    if (typeof ResizeObserver !== 'undefined') { let t = null; new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => MAP && MAP.invalidateSize(), 120); }).observe(mapEl); }
+    // trava do celular: arrastar no mapa rola a página; segurar meio segundo ativa o mapa (borda roxa); tocar fora desativa
+    if (TOQUE) {
+      let tm = null, x0 = 0, y0 = 0, engole = false;
+      const cancela = () => { if (tm) { clearTimeout(tm); tm = null; someAviso(1200); } };
+      document.addEventListener('selectstart', ev => { if (ev.target && ev.target.closest && ev.target.closest('.mapwrap')) ev.preventDefault(); });
+      mapEl.addEventListener('touchstart', ev => {
+        if (MAPON) return;
+        if (ev.touches.length > 1) { cancela(); avisoMapa('Segure 1 dedo para ativar o mapa', 'lar'); return; }
+        x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; cancela();
+        avisoMapa('Segure para ativar o mapa', 'lar', true);
+        tm = setTimeout(() => {
+          tm = null; engole = true; setTimeout(() => { engole = false; }, 1500);
+          travaMapa(true);
+          try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* sem vibração */ }
+          avisoMapa('Mapa ativo · toque fora para sair', 'ver');
+        }, 500);
+      }, { passive: true });
+      mapEl.addEventListener('touchmove', ev => { if (tm && Math.hypot(ev.touches[0].clientX - x0, ev.touches[0].clientY - y0) > 10) cancela(); }, { passive: true });
+      mapEl.addEventListener('touchend', cancela, { passive: true });
+      mapEl.addEventListener('touchcancel', cancela, { passive: true });
+      mapEl.addEventListener('contextmenu', ev => ev.preventDefault());
+      mapEl.addEventListener('click', ev => { if (engole) { engole = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
+      document.addEventListener('pointerdown', ev => { if (MAPON && !(ev.target.closest && ev.target.closest('.mapwrap'))) travaMapa(false); }, true);
+    }
+    travaMapa(false);
+  }
+  function travaMapa(on) {
+    MAPON = !!on;
+    if (!MAP) return;
+    const livre = !TOQUE || MAPON;
+    for (const h of [MAP.dragging, MAP.touchZoom]) livre ? h.enable() : h.disable();
+    const w = mapEl.closest('.mapwrap');
+    if (w) { w.classList.toggle('ativo', TOQUE && MAPON); w.classList.toggle('travado', TOQUE && !MAPON); }
+  }
+  function avisoMapa(txt, cor, fica) {
+    const w = mapEl.closest('.mapwrap'); if (!w) return;
+    let a = w.querySelector('.maviso');
+    if (!a) { a = document.createElement('div'); a.setAttribute('role', 'status'); w.appendChild(a); }
+    a.className = 'maviso ' + (cor || 'lar'); a.textContent = txt; void a.offsetWidth; a.classList.add('mostra');
+    clearTimeout(a._t); if (!fica) a._t = setTimeout(() => a.classList.add('some'), 1600);
+  }
+  function someAviso(ms) {
+    const a = document.querySelector('.mapwrap .maviso.lar.mostra'); if (!a) return;
+    clearTimeout(a._t); a._t = setTimeout(() => a.classList.add('some'), ms);
+  }
+  function temaMapa() {
+    if (!MAP) return;
+    const P = paleta();
+    mapEl.style.background = P.mar;
+    if (MAPVIZ) MAPVIZ.setStyle({ color: P.divisa, weight: .8, fillColor: P.vizinho, fillOpacity: 1 });
+    if (NOMES && NOMES._radarTema !== P.nomes) { MAP.removeLayer(NOMES); NOMES = null; }
+    if (!NOMES) {
+      NOMES = window.L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${P.nomes}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, pane: 'nomes', attribution: 'Nomes © Esri' }).addTo(MAP);
+      NOMES._radarTema = P.nomes;
+    }
+  }
+  const escurecer = (hex, f = .35) => { const n = parseInt(hex.slice(1), 16), c = x => Math.round(x * (1 - f)); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(c).map(x => x.toString(16).padStart(2, '0')).join(''); };
+  function popupDe(o, podeAbrir) {
+    const pai = o.g === 'REGIONAL' ? '' : o.g === 'CLUSTER' ? bonito(o.r) : o.g === 'OLT' ? bonito(o.l) : bonito(o.cl);
+    return `<div class="pop"><small>${esc(nomeTipo[o.g] || o.g)}${pai ? ' · ' + esc(pai) : ''}</small><b>${esc(nomeDe(o))}</b>
+      <div class="pl">${band(o)}<span>${pct(o.pesp)} vs. esperado</span></div>
+      <div class="pn">${fmt(o.n)} entrantes · esperado ${fmt(o.esp)} · limite ${fmt(o.lim)}</div>
+      ${o.g !== 'OLT' ? `<div class="pd">${(n => `${fmt(n)} ${n === 1 ? 'OLT' : 'OLTs'} em desvio`)(L.oltsDe(base, tela.produto, o))}</div>` : ''}
+      ${podeAbrir ? `<button type="button" class="popbt" data-e="${o.e}">Abrir ${esc(nomeDe(o))} ›</button>` : ''}</div>`;
+  }
+  function desenharMapa() {
+    if (!MAP) return;
+    const LF = window.L, P = paleta(), m = recorteMapa(), olt = m.nivel === 'OLT';
+    temaMapa();
+    // no nível da OLT, o mapa mostra a cidade/AT escolhida (as OLTs não têm posição)
+    const itens = (olt ? [atual()].filter(Boolean) : m.linhas).map(o => ({ o, ll: L.posicao(base, IBGE, o) })).filter(x => x.ll);
+    const mx = Math.max(1, ...itens.map(x => x.o.n));
+    MAPL.clearLayers();
+    const grande = m.nivel === 'REGIONAL' ? 1 : m.nivel === 'CLUSTER' ? .8 : .65;
+    for (const x of itens.sort((a, b) => b.o.n - a.o.n)) {
+      const c = COR_CIRCULO[x.o.st] || COR_CIRCULO.S, r = (5 + 15 * Math.sqrt(x.o.n / mx)) * grande + (olt ? 6 : 0);
+      const mk = LF.circleMarker(x.ll, { radius: r, color: escurecer(c), weight: 1, opacity: 1, fillColor: c, fillOpacity: .82 });
+      mk.bindPopup(() => popupDe(x.o, !olt), { closeButton: true, autoPan: true });
+      const rotulo = m.nivel === 'REGIONAL' || itens.length <= 12;
+      mk.bindTooltip(rotulo ? esc(nomeDe(x.o)) : `${esc(nomeDe(x.o))} · ${fmt(x.o.n)}`, rotulo
+        ? { permanent: true, direction: 'top', offset: [0, -r], className: 'rot' } : { direction: 'top', offset: [0, -r] });
+      mk.addTo(MAPL);
+    }
+    if (MAPUF) {
+      const cur = atual(), ufs = new Set(cur && cur.g !== 'NACIONAL' ? L.ufsDe(base, IBGE, cur) : []);
+      MAPUF.setStyle(f => { const on = ufs.has(f.properties.uf); return { color: on ? P.destaque : P.divisa, weight: on ? 1.2 : .6, opacity: 1, fillColor: on ? P.fundoDestaque : P.terra, fillOpacity: 1 }; });
+    }
+    if (mapFit) {
+      mapFit = false;
+      const pts = itens.map(x => x.ll);
+      if (pts.length === 1) MAP.setView(pts[0], olt ? 8 : 7);
+      else if (pts.length) MAP.fitBounds(pts, { paddingTopLeft: [64, 56], paddingBottomRight: [44, 44], maxZoom: m.nivel === 'REGIONAL' ? 5 : m.nivel === 'CLUSTER' ? 7 : 8 });
+      else MAP.setView([-15.5, -50], 4);
+    }
+  }
+  function montarMapa() {
+    const slot = $('mapSlot'); if (!slot) return;
+    slot.replaceWith(mapEl);
+    iniciarMapa();
+    if (!MAP) { mapEl.innerHTML = '<p class="note" style="padding:14px">Não deu para abrir o mapa neste aparelho. A lista abaixo tem todos os números.</p>'; return; }
+    travaMapa(MAPON);
+    MAP.invalidateSize();
+    desenharMapa();
+  }
+
+  // ---------- modal (premissas e atualização) ----------
+  function premissas() {
+    const r = bruto.regras || {}, k = r.fator_sigma != null ? String(r.fator_sigma).replace('.', ',') : '2';
+    const at = Number(r.atencao_pct) || 0;
+    $('modalbody').innerHTML = `<div class="row"><h3>Premissas do monitoramento</h3><button type="button" class="iconbtn" data-action="close" aria-label="Fechar">×</button></div>
+      <p><b>Esperado:</b> média histórica do recorte (mesmo produto e horário).<br><b>Limite superior:</b> média + ${esc(k)} × desvio padrão.</p>
+      <p><span class="green">●</span> Dentro: até o esperado${at ? ` + ${esc(String(at).replace('.', ','))}%` : ''}. <span class="amber">●</span> Atenção: acima disso, até o limite. <span class="red">●</span> Desvio: acima do limite${r.min_entrantes_desvio ? ` (com pelo menos ${fmt(r.min_entrantes_desvio)} BDs)` : ''}. <span class="gray">●</span> Sem baseline: sem histórico suficiente${r.min_dias_baseline ? ` (menos de ${fmt(r.min_dias_baseline)} dias)` : ''}; não entra nas contas de desvio.</p>
+      <p>${r.classificacao === 'banco' ? 'A faixa é a calculada no banco.' : 'A faixa é recalculada pelo MAPI com as regras do CO (ajustáveis lá).'} Anomalia própria é uma entidade acima do próprio limite; não é alerta, diagnóstico ou acionamento. Os níveis são independentes.</p>
+      ${MODO_MAPI ? '' : `<div class="modal-auto"><label for="selAuto">Atualizar a cada</label><select id="selAuto" aria-label="Intervalo da atualização automática">${[[60, '1 min'], [120, '2 min'], [300, '5 min'], [600, '10 min'], [0, 'Manual']].map(([v, l]) => `<option value="${v}" ${intervaloAuto() === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span id="prox" class="micro"></span></div>`}
+      <p class="micro">Radar CO v${APP_VERSION} · ${fmt(base ? base.ents.length : 0)} linhas · ${esc(dataBr())} corte ${esc(corteHM())}${cred && cred.matricula ? ` · entrou pelo HUB (${esc(cred.matricula)})` : ''}. Mapa: contornos IBGE, posição das cidades IBGE, nomes Esri.</p>`;
+    mostrarContagem();
+    if (!$('modal').open) $('modal').showModal();
+  }
+
+  // ---------- aviso rápido (rodapé) ----------
+  function aviso(t) {
+    const el = $('export-notice'); el.textContent = t; el.hidden = false;
+    clearTimeout(aviso.t); aviso.t = setTimeout(() => { el.hidden = true; }, 4500);
+  }
+
+  // ---------- exportação das tabelas ----------
+  function matriz(obj) {
+    const folha = obj.linhas.length > 0 && obj.linhas.every(o => o.g === 'OLT');
+    const cab = ['Recorte', 'Entrantes', 'Esperado', 'Limite', 'Δ esperado %', 'Δ esperado BDs', 'Δ limite %', 'Δ limite BDs'];
+    if (folha) cab.push('Massiva', 'Cobertura');
+    if (obj.comOlts && !folha) cab.push('OLTs em desvio');
+    cab.push('Faixa');
+    const linhas = obj.linhas.map(o => {
+      const a = [nomeDe(o), fmt(o.n), fmt(o.esp), fmt(o.lim), pct(o.pesp), fmtDelta(o.desp), pct(o.plim), fmtDelta(o.dlim)];
+      if (folha) a.push(massiva(o), cobertura(o));
+      if (obj.comOlts && !folha) a.push(fmt(L.oltsDe(base, tela.produto, o)));
+      a.push(L.ROTULO[o.st] || o.st);
+      return a;
+    });
+    return { cab, linhas, folha };
+  }
+  async function copiarTexto(t) {
+    if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* segue */ } }
+    const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+    document.body.append(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } x.remove(); return ok;
+  }
+  function imagemTabela(obj, cab, linhas, parte, total) {
+    const escuro = $('device').dataset.theme !== 'light';
+    const bg = escuro ? '#1B2330' : '#FFFFFF', sup = escuro ? '#263142' : '#F0EDF3', ink = escuro ? '#F6F8FB' : '#24212A', mut = escuro ? '#C8D0DA' : '#6F6876', lin = escuro ? '#334154' : '#E6E4E9';
+    const cores = escuro ? { green: '#68D7B3', amber: '#F5C96A', red: '#FF8686', gray: '#C8D0DA' } : { green: '#23745B', amber: '#98630A', red: '#B53549', gray: '#6F6876' };
+    const larg = cab.map((h, i) => i === 0 ? 220 : Math.max(115, h.length * 9 + 24)), W = larg.reduce((a, b) => a + b, 0) + 40, H = 154 + linhas.length * 39 + 40;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.fillStyle = bg; c.fillRect(0, 0, W, H); c.fillStyle = '#660099'; c.fillRect(0, 0, W, 52);
+    c.font = 'bold 22px Arial'; c.fillStyle = '#fff'; c.fillText('Radar CO | ' + obj.titulo, 20, 33);
+    c.fillStyle = ink; c.font = 'bold 16px Arial'; c.fillText(`${obj.escopo} · ${tela.produto} · ${dataBr()} corte ${corteHM()}`, 20, 78);
+    c.font = '13px Arial'; c.fillStyle = mut; c.fillText(`Uso interno · ${obj.linhas.length} registros · ${parte}/${total}`, 20, 101);
+    c.fillStyle = sup; c.fillRect(20, 115, W - 40, 39);
+    let x = 20; c.font = 'bold 13px Arial'; cab.forEach((h, i) => { c.fillStyle = ink; c.fillText(h, x + 9, 139); x += larg[i]; });
+    linhas.forEach((r, j) => {
+      const y = 154 + j * 39, o = obj.linhas[(parte - 1) * 40 + j], st = cls(o);
+      c.fillStyle = j % 2 ? sup : bg; c.fillRect(20, y, W - 40, 39);
+      c.strokeStyle = lin; c.beginPath(); c.moveTo(20, y + 39); c.lineTo(W - 20, y + 39); c.stroke();
+      let xx = 20;
+      r.forEach((v, i) => { const sem = i === 4 || i === 6 || i === r.length - 1; c.fillStyle = sem ? cores[st] : ink; c.font = (sem || i === 1 ? 'bold ' : '') + '14px Arial'; c.fillText(String(v), xx + 9, y + 24, larg[i] - 18); xx += larg[i]; });
+    });
+    c.fillStyle = mut; c.font = '12px Arial'; c.fillText(`Uso interno · Radar CO v${APP_VERSION} · Cobertura = BDs em massiva / entrantes (OLT).`, 20, H - 16);
+    return cv;
+  }
+  const nomeTabela = (id, ext) => `radar_${(bruto.data || '').replace(/-/g, '')}_${corteHM().replace(':', '')}_${tela.produto}_${id}.${ext}`;
+  async function exportar(tipo, id) {
+    const obj = exportaveis.get(id); if (!obj) return;
+    const { cab, linhas } = matriz(obj);
+    if (!linhas.length) { aviso('Não há registros para exportar.'); return; }
+    if (tipo === 'copy') {
+      const t = [cab, ...linhas].map(r => r.join('\t')).join('\n');
+      if (await copiarTexto(t)) { aviso('Tabela copiada. Cole no Teams ou no Excel.'); return; }
+      baixarArquivo(nomeTabela(id, 'tsv'), '﻿' + t, 'text/plain;charset=utf-8'); aviso('Cópia bloqueada pelo navegador: salvei um arquivo TSV.'); return;
+    }
+    if (tipo === 'csv') {
+      baixarArquivo(nomeTabela(id, 'csv'), '﻿' + [cab, ...linhas].map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+      aviso('CSV gerado com todos os registros do recorte.'); return;
+    }
+    const total = Math.ceil(linhas.length / 40);
+    const gera = i => imagemTabela(obj, cab, linhas.slice(i * 40, (i + 1) * 40), i + 1, total).toBlob(b => { if (b) baixarArquivo(nomeTabela(id + (total > 1 ? '_' + (i + 1) : ''), 'png'), b, 'image/png'); }, 'image/png');
+    if (total === 1) { gera(0); aviso('Imagem da tabela gerada.'); return; }
+    $('modalbody').innerHTML = `<div class="row"><h3>Imagens da tabela</h3><button type="button" class="iconbtn" data-action="close" aria-label="Fechar">×</button></div>
+      <p>${linhas.length} registros · ${total} imagens de até 40 linhas. Escolha uma página ou use o CSV para o conjunto completo.</p>
+      <div class="image-page-list">${Array.from({ length: total }, (_, i) => `<button type="button" data-img-part="${i}">Imagem ${i + 1} · linhas ${i * 40 + 1}–${Math.min(linhas.length, (i + 1) * 40)}</button>`).join('')}</div>`;
+    $('modalbody').querySelectorAll('[data-img-part]').forEach(b => { b.onclick = () => gera(+b.dataset.imgPart); });
+    if (!$('modal').open) $('modal').showModal();
+  }
   function baixarArquivo(nome, conteudo, tipo) {
-    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+    const a = document.createElement('a'), url = URL.createObjectURL(conteudo instanceof Blob ? conteudo : new Blob([conteudo], { type: tipo }));
     a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
-  const nomeArq = ext => `radar_${(bruto.data || '').replace(/-/g, '')}_${(bruto.corte || '').slice(11, 16).replace(':', '')}_${tela.produto}.${ext}`;
-  function exportarCsv() { baixarArquivo(nomeArq('csv'), '﻿' + L.csv(COLS, paraExportar()), 'text/csv;charset=utf-8'); }
-  async function copiar() {
-    const texto = [COLS.map(c => c[1]).join('\t'), ...paraExportar().map(o => COLS.map(c => o[c[0]] ?? '').join('\t'))].join('\n');
-    const msg = $('msgExport');
-    try { await navigator.clipboard.writeText(texto); msg.textContent = 'Lista copiada.'; }
-    catch (e) { msg.textContent = 'Não deu para copiar aqui: use o CSV.'; }
-  }
+  const nomeArq = ext => `radar_${(bruto.data || '').replace(/-/g, '')}_${corteHM().replace(':', '')}_${tela.produto}.${ext}`;
+
   // ---------- imagem da tela (PNG) e compartilhamento (WhatsApp) ----------
   // Desenho próprio em canvas (sem biblioteca de fora: a CSP só deixa os scripts do app). A imagem leva o recorte da tela, a data e o corte,
   // e a marca "uso interno": o que sai pelo WhatsApp deixa de estar cifrado, então vai só o que está na tela.
   const COR = { N: '#15785b', A: '#956707', D: '#bd334c', S: '#606b7b' };
-  const dataBr = () => (bruto.data || '').split('-').reverse().join('/');
-  const corteHM = () => (bruto.corte || '').slice(11, 16);
-  const recorteTxt = () => `${tela.produto} · ${tela.regional || 'Brasil'}${tela.caminho.length ? ' › ' + tela.caminho.map(o => o.id).join(' › ') : ''}`;
 
   function tela2d(W, H) {
     const can = document.createElement('canvas');
@@ -359,13 +696,8 @@
     return linhas.join('\n');
   }
 
-  async function salvarPng() {
-    const b = await paraBlob(canvasDaTela());
-    if (b) baixarArquivo(nomeArq('png'), b, 'image/png');
-  }
-
   async function compartilhar() {
-    const msg = t => { const m = $('msgCompartilhar'); if (m) m.textContent = t; };
+    const msg = t => { if (t) aviso(t); };
     const texto = resumoTexto();
     let arquivo = null;
     try { const b = await paraBlob(canvasDaTela()); if (b) arquivo = new File([b], nomeArq('png'), { type: 'image/png' }); } catch (e) { arquivo = null; }
@@ -378,66 +710,6 @@
     if (arquivo) baixarArquivo(arquivo.name, arquivo, 'image/png');
     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
     msg('A imagem foi salva no aparelho: anexe no WhatsApp que abriu (o resumo já vai no texto).');
-  }
-
-  // ---------- desenho ----------
-  function desenhar() {
-    if (!base) return;
-    const d = bruto;
-    $('controles').hidden = false; $('auto').hidden = MODO_MAPI;
-    $('sub').innerHTML = `<span>${esc((d.data || '').split('-').reverse().join('/'))} · corte ${esc((d.corte || '').slice(11, 16))}</span>`
-      + (d.regras && d.regras.classificacao === 'banco' ? '<span>faixa do banco</span>' : '');
-    const atr = L.atrasado(d);
-    $('atraso').hidden = atr == null;
-    const quando = `${(d.data || '').split('-').reverse().slice(0, 2).join('/')} às ${(d.corte || '').slice(11, 16)}`;
-    $('atraso').textContent = atr == null ? '' : atr >= 1440 ? `Dados atrasados: o último corte é de ${quando}.`
-      : `Dados atrasados: o último corte foi há ${atr >= 60 ? Math.floor(atr / 60) + ' h ' : ''}${atr % 60} min (${quando}).`;
-    $('regional').innerHTML = `<option value="">Brasil</option>${base.regionais.map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}`;
-    $('regional').value = tela.regional;
-    $('produtos').innerHTML = base.produtos.map(p => `<button type="button" data-produto="${esc(p)}" aria-pressed="${p === tela.produto}">${esc(p)}</button>`).join('');
-    $('btGeral').setAttribute('aria-pressed', String(tela.area === 'geral'));
-    $('btMapa').setAttribute('aria-pressed', String(tela.area === 'mapa'));
-    const y = window.scrollY;
-    $('conteudo').innerHTML = tela.area === 'mapa' ? telaMapa() : telaGeral();
-    window.scrollTo(0, y);
-    $('rodape').textContent = `v${APP_VERSION}` + (cred && cred.matricula ? ` · entrou pelo HUB (${cred.matricula})` : '') + ` · ${fmt(base.ents.length)} linhas`;
-  }
-
-  function limparMapa() { tela.caminho = []; tela.busca = ''; tela.faixa = ''; tela.pg = 0; }
-
-  // tocar numa entidade: na Visão geral abre o mapa dela; no mapa, desce um nível (OLT é o último)
-  function abrirEntidade(e) {
-    const o = L.entidade(base, Number(e), tela.produto);
-    if (!o || o.g === 'OLT') return;
-    if (tela.area === 'geral') {
-      tela.area = 'mapa'; limparMapa();
-      if (o.g === 'REGIONAL') { tela.regional = o.r; guardar('regional', o.r); }
-    } else {
-      if (o.g === 'REGIONAL' && !tela.regional) { tela.regional = o.r; guardar('regional', o.r); } else tela.caminho.push(o);
-      tela.busca = ''; tela.faixa = ''; tela.pg = 0;
-    }
-    desenhar(); window.scrollTo(0, 0);
-  }
-
-  function aoTocar(ev) {
-    const t = ev.target.closest('[data-tipo],[data-e],[data-trilha],#ant,#prox2,#btCsv,#btCopiar,#btPng');
-    if (!t) return;
-    if (t.dataset.tipo) { tela.tipo = t.dataset.tipo; desenhar(); }
-    else if (t.dataset.e !== undefined) abrirEntidade(t.dataset.e);
-    else if (t.dataset.trilha !== undefined) { tela.caminho = tela.caminho.slice(0, Number(t.dataset.trilha)); tela.pg = 0; tela.busca = ''; tela.faixa = ''; desenhar(); }
-    else if (t.id === 'ant') { tela.pg--; desenhar(); }
-    else if (t.id === 'prox2') { tela.pg++; desenhar(); }
-    else if (t.id === 'btCsv') exportarCsv();
-    else if (t.id === 'btCopiar') copiar();
-    else if (t.id === 'btPng') salvarPng();
-  }
-
-  // ---------- tema ----------
-  function aplicarTema(t) { document.documentElement.dataset.theme = t; }
-  function temaInicial() {
-    const s = ler('tema');
-    if (s === 'light' || s === 'dark') return s;
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   }
 
   // ---------- atualização automática ----------
@@ -457,37 +729,121 @@
     if (s && bruto && Date.now() - ultimoCarregar >= s * 1000) { ultimoCarregar = Date.now(); carregar(); }
   }
 
-  // ---------- início ----------
-  function iniciar() {
-    aplicarTema(temaInicial());
-    if (MODO_MAPI) { $('btHub').hidden = true; window.addEventListener('message', receberDoMapi); }
-    $('conteudo').addEventListener('click', aoTocar);
-    $('conteudo').addEventListener('keydown', ev => {
-      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[data-e]')) { ev.preventDefault(); abrirEntidade(ev.target.dataset.e); }
-      if (ev.key === 'Enter' && ev.target.id === 'busca') { tela.busca = ev.target.value; tela.pg = 0; desenhar(); const b = $('busca'); if (b) b.focus(); }
-    });
-    $('conteudo').addEventListener('change', ev => {
-      if (ev.target.id === 'faixaFiltro') { tela.faixa = ev.target.value; tela.pg = 0; desenhar(); }
-      if (ev.target.id === 'busca') { tela.busca = ev.target.value; tela.pg = 0; desenhar(); }
-    });
-    $('produtos').addEventListener('click', ev => {
-      const b = ev.target.closest('[data-produto]'); if (!b) return;
-      tela.produto = b.dataset.produto; guardar('produto', tela.produto); tela.pg = 0;
+  // ---------- desenho ----------
+  function desenhar(doTopo) {
+    if (!base) return;
+    const sc = $('content'), y = sc.scrollTop;
+    exportaveis.clear();
+    sc.innerHTML = intro() + (tela.area === 'mapa' ? telaMapa() : telaGeral());
+    $('nav').hidden = false; $('btCompartilhar').hidden = false;
+    $('nav').innerHTML = [['geral', 'home', 'Visão geral'], ['mapa', 'map', 'Mapa']].map(([a, ic, rot]) =>
+      `<button type="button" data-area="${a}" class="${tela.area === a ? 'on' : ''}" aria-current="${tela.area === a ? 'page' : 'false'}"><span class="nav-icon">${I(ic)}</span>${rot}</button>`).join('');
+    if (tela.area === 'mapa') montarMapa();
+    sc.scrollTop = doTopo ? 0 : y;
+  }
+
+  function limparMapa() { tela.caminho = []; tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
+  function mudarRegional(r) { tela.regional = r; guardar('regional', r); limparMapa(); }
+
+  // tocar numa entidade: na Visão geral abre o mapa dela; no mapa, desce um nível (OLT é o último)
+  function abrirEntidade(e) {
+    const o = L.entidade(base, Number(e), tela.produto);
+    if (!o || o.g === 'OLT') return;
+    if (MAP) MAP.closePopup();
+    if (o.g === 'REGIONAL') { tela.area = 'mapa'; mudarRegional(o.r); }
+    else { tela.area = 'mapa'; tela.caminho.push(o); tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
+    desenhar(true);
+  }
+
+  function aoTocar(ev) {
+    const t = ev.target.closest('[data-set],[data-produto],[data-area],[data-e],[data-trilha],[data-faixa],[data-pg],[data-export],[data-action],[data-act]');
+    if (!t || t.disabled) return;
+    const d = t.dataset;
+    if (d.export) { exportar(d.export, d.tableId); return; }
+    if (d.action) { if (d.action === 'close') $('modal').close(); else if (bruto) premissas(); return; }
+    if (!base) return;
+    if (d.set) {
+      tela[d.set] = d.val;
+      if (d.set === 'tipo') tela.foco = null;
+      if (d.set === 'cartao' || d.set === 'abrangencia') guardar(d.set, d.val);
+      if (d.set === 'ordem' || d.set === 'detalhe') tela.pg = 0;
+      desenhar();
+    } else if (d.produto) {
+      tela.produto = d.produto; guardar('produto', tela.produto); tela.pg = 0;
       tela.caminho = tela.caminho.map(o => L.entidade(base, o.e, tela.produto)).filter(Boolean);
       desenhar();
+    } else if (d.area) {
+      if (tela.area !== d.area) { tela.area = d.area; limparMapa(); }
+      desenhar(true);
+    } else if (d.e !== undefined) abrirEntidade(d.e);
+    else if (d.trilha !== undefined) {
+      const n = Number(d.trilha);
+      if (n === 0) mudarRegional('');
+      else { tela.caminho = tela.caminho.slice(0, n - 1); tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
+      desenhar(true);
+    } else if (d.faixa) { tela.faixa = tela.faixa === d.faixa ? '' : d.faixa; tela.pg = 0; mapFit = true; desenhar(); }
+    else if (d.pg) { tela.pg = Math.max(0, tela.pg + Number(d.pg)); desenhar(); }
+    else if (d.act === 'mapall') { if (MAP) MAP.closePopup(); mapFit = true; desenharMapa(); }
+  }
+
+  // ---------- tema ----------
+  function aplicarTema(t) {
+    document.documentElement.dataset.theme = t;
+    $('device').dataset.theme = t;
+    $('btTema').innerHTML = I(t === 'light' ? 'moon' : 'sun');
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = '#660099';
+    if (MAP && tela.area === 'mapa') desenharMapa();
+  }
+  function temaInicial() {
+    const s = ler('tema');
+    if (s === 'light' || s === 'dark') return s;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  // tela larga (tablet, computador, MAPI): duas colunas, como o "tablet" do modelo
+  function ajustarLargura() { $('device').classList.toggle('tablet', window.innerWidth >= 700); }
+
+  // ---------- início ----------
+  // arrastar a régua do gráfico: troca só a seção do gráfico e mantém a mesma régua (o dedo não solta)
+  function atualizarFoco() {
+    const sec = document.querySelector('.chart-section'), sl = $('scrub');
+    if (!sec || !sl) return desenhar();
+    const tmp = document.createElement('div'); tmp.innerHTML = evolucao();
+    const novo = tmp.firstElementChild; novo.querySelector('#scrub').replaceWith(sl); sec.replaceWith(novo);
+  }
+
+  function iniciar() {
+    aplicarTema(temaInicial());
+    ajustarLargura();
+    if (MODO_MAPI) { $('btHub').hidden = true; window.addEventListener('message', receberDoMapi); }
+    document.addEventListener('click', aoTocar);
+    document.addEventListener('keydown', ev => {
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-e]:not(button)')) { ev.preventDefault(); abrirEntidade(ev.target.dataset.e); }
     });
-    $('regional').addEventListener('change', ev => { tela.regional = ev.target.value; guardar('regional', tela.regional); limparMapa(); desenhar(); });
+    let tBusca = null;
+    document.addEventListener('input', ev => {
+      if (ev.target.id === 'scrub') { tela.foco = Number(ev.target.value); atualizarFoco(); }
+      if (ev.target.id === 'busca') {
+        tela.busca = ev.target.value; tela.pg = 0; clearTimeout(tBusca);
+        tBusca = setTimeout(() => {
+          const ativo = document.activeElement && document.activeElement.id === 'busca', pos = ativo ? document.activeElement.selectionStart : null;
+          desenhar();
+          const b = $('busca'); if (b && ativo) { b.focus({ preventScroll: true }); try { b.setSelectionRange(pos, pos); } catch (e) { /* campo sem seleção */ } }
+        }, 250);
+      }
+    });
+    document.addEventListener('change', ev => {
+      if (ev.target.id === 'regional') { mudarRegional(ev.target.value); desenhar(true); }
+      if (ev.target.id === 'selAuto') { guardar('auto', ev.target.value); reiniciarContagem(); }
+    });
+    $('modal').addEventListener('click', ev => { if (ev.target === $('modal')) $('modal').close(); });
     $('btCompartilhar').addEventListener('click', () => { if (base) compartilhar(); });
-    $('btGeral').addEventListener('click', () => { tela.area = 'geral'; desenhar(); window.scrollTo(0, 0); });
-    $('btMapa').addEventListener('click', () => { tela.area = 'mapa'; limparMapa(); desenhar(); window.scrollTo(0, 0); });
     $('btTema').addEventListener('click', () => {
-      const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      const t = $('device').dataset.theme === 'light' ? 'dark' : 'light';
       aplicarTema(t); guardar('tema', t);
     });
     $('btAtualizar').addEventListener('click', () => { ultimoCarregar = Date.now(); carregar(); });
-    const sel = $('selAuto');
-    sel.value = String(intervaloAuto());
-    sel.addEventListener('change', () => { guardar('auto', sel.value); reiniciarContagem(); });
+    let tLarg = null;
+    window.addEventListener('resize', () => { clearTimeout(tLarg); tLarg = setTimeout(() => { ajustarLargura(); if (base && tela.area === 'geral') desenhar(); }, 150); });
     // o service worker novo assume: recarrega uma vez para não ficar com arquivos de versões diferentes
     if ('serviceWorker' in navigator && !MODO_MAPI && navigator.serviceWorker.controller) {
       navigator.serviceWorker.addEventListener('controllerchange', () => { setTimeout(() => location.reload(), 300); }, { once: true });

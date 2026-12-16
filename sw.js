@@ -1,9 +1,10 @@
 /* Radar CO — service worker (escopo /CO_RADAR/).
  * Outros apps moram no mesmo endereço (wro1984.github.io): este só mexe nos caches que começam com "co-radar-v".
  * O dados.json NÃO passa por aqui: vem do Worker da Cloudflare (outro endereço) e o app guarda a cópia cifrada sozinho. */
-const VERSION = '1.1.0';
+const VERSION = '2.0.0';
 const CACHE = 'co-radar-v' + VERSION;
-const CORE = ['./', 'index.html', 'app.js', 'cripto.js', 'radar.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CORE = ['./', 'index.html', 'app.js', 'cripto.js', 'radar.js', 'config.js', 'estilo.css', 'leaflet.js', 'leaflet.css', 'mapa-base.js', 'municipios.js',
+  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

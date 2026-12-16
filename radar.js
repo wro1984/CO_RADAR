@@ -65,11 +65,28 @@
     return lista.filter(o => o.g === 'REGIONAL').map(o => Object.assign({}, o, { oltsDesvio: olts[o.r] || 0 })).sort(porDelta);
   }
 
-  // participação de BANDA / TV / VOZ na soma dos três (não no GERAL)
+  // participação de BANDA / TV / VOZ na soma dos três (não no GERAL); cada item leva a entidade inteira (esperado, limite, faixa)
   function produtos(b, regional) {
     const out = ['BANDA', 'TV', 'VOZ'].filter(p => b.produtos.includes(p)).map(p => ({ p, o: card(b, regional, p) })).filter(x => x.o);
     const soma = out.reduce((a, x) => a + x.o.n, 0);
-    return { soma, itens: out.map(x => ({ p: x.p, n: x.o.n, st: x.o.st, pct: soma ? r1(100 * x.o.n / soma) : null })).sort((a, c) => c.n - a.n) };
+    return { soma, itens: out.map(x => Object.assign({}, x.o, { p: x.p, pct: soma ? r1(100 * x.o.n / soma) : null })).sort((a, c) => c.n - a.n) };
+  }
+
+  // quantas OLTs em desvio cada entidade tem embaixo dela (regional, cluster ou cidade/AT), no produto
+  function oltsEmDesvio(b, p) {
+    const k = '_olts' + p;
+    if (b[k]) return b[k];
+    const m = new Map(), soma = c => m.set(c, (m.get(c) || 0) + 1);
+    for (const o of doProduto(b, p)) if (o.g === 'OLT' && o.st === 'D') { soma('R|' + o.r); soma('C|' + o.r + '|' + o.cl); soma('L|' + chaveLocal(o)); }
+    return (b[k] = m);
+  }
+  function oltsDe(b, p, o) {
+    const m = oltsEmDesvio(b, p);
+    if (o.g === 'NACIONAL') return [...m].filter(([c]) => c.startsWith('R|')).reduce((a, x) => a + x[1], 0);
+    if (o.g === 'REGIONAL') return m.get('R|' + o.r) || 0;
+    if (o.g === 'CLUSTER') return m.get('C|' + o.r + '|' + o.cl) || 0;
+    if (o.g === 'CIDADE' || o.g === 'AT') return m.get('L|' + chaveLocal(o)) || 0;
+    return o.st === 'D' ? 1 : 0;
   }
 
   // abrangência: por nível, quantas entidades em desvio entre as que têm baseline
@@ -130,12 +147,98 @@
     return min != null && min > lim ? min : null;
   }
 
+
+  // ---------- posição no mapa ----------
+  // O snapshot não traz coordenada: a cidade é achada pelo nome na tabela do IBGE (municipios.js, por UF e nome sem acento).
+  // Nome que existe em mais de um estado: vale o estado das outras cidades do mesmo cluster (depois, da regional); sem como decidir,
+  // fica sem posição (aparece só na lista). Cluster = centro das suas cidades; regional = centro das suas cidades (sem nenhuma, uma
+  // posição aproximada pelo nome da regional). A OLT não tem posição: o mapa mostra a cidade dela.
+  const chaveLocal = o => [o.r, o.cl, o.tl, o.l].join('|');
+  const normNome = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['’`´]/g, '')
+    .replace(/[-\s]+/g, ' ').trim();
+  const REGIAO_APROX = {
+    sul: [-27.6, -51.2], sp: [-23.2, -47.4], 'sp capital': [-23.55, -46.63], spc: [-23.55, -46.63], 'sao paulo capital': [-23.55, -46.63],
+    'sp interior': [-22.3, -48.6], spi: [-22.3, -48.6], 'sao paulo interior': [-22.3, -48.6], leste: [-21.4, -42.4], lst: [-21.4, -42.4],
+    minas: [-18.6, -44.6], mg: [-18.6, -44.6], 'minas gerais': [-18.6, -44.6], nordeste: [-8.8, -38.6], ne: [-8.8, -38.6],
+    norte: [-3.5, -57.5], no: [-3.5, -57.5], 'centro oeste': [-15.2, -51.8], co: [-15.2, -51.8]
+  };
+  const media = pts => pts.length ? [r6(pts.reduce((a, x) => a + x[0], 0) / pts.length), r6(pts.reduce((a, x) => a + x[1], 0) / pts.length)] : null;
+  const r6 = x => Math.round(x * 1e6) / 1e6;
+  const distKm = (a, b, c, d) => { const t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.sqrt(x)); };
+
+  function posicoes(b, ibge) {
+    if (b._geo && b._geo.ibge === ibge) return b._geo;
+    const idx = new Map();                                       // nome sem acento -> [[uf, lat, lon], ...]
+    for (const [uf, cids] of Object.entries(ibge || {})) for (const [nome, ll] of Object.entries(cids)) {
+      const k = normNome(nome); if (!idx.has(k)) idx.set(k, []); idx.get(k).push([uf, ll[0], ll[1]]);
+    }
+    const locais = new Map();
+    for (const o of b.ents) if ((o.g === 'CIDADE' || o.g === 'AT') && !locais.has(chaveLocal(o))) locais.set(chaveLocal(o), o);
+    const cand = new Map(), loc = new Map(), ufDe = new Map();
+    for (const [k, o] of locais) {
+      let nome = String(o.l || o.id || ''), uf = null;
+      const m = /^(.*?)\s*[-/(]\s*([A-Za-z]{2})\)?$/.exec(nome.trim());
+      if (m && ibge && ibge[m[2].toUpperCase()]) { nome = m[1]; uf = m[2].toUpperCase(); }
+      let c = idx.get(normNome(nome)) || idx.get(normNome(nome.replace(/^AT\s+/i, ''))) || [];
+      if (uf) c = c.filter(x => x[0] === uf);
+      cand.set(k, c);
+      if (c.length === 1) { loc.set(k, [c[0][1], c[0][2]]); ufDe.set(k, c[0][0]); }
+    }
+    // nome repetido em mais de um estado: o estado que mais aparece no cluster; depois, na regional
+    const votos = (filtro) => { const v = {}; for (const [k, uf] of ufDe) if (filtro(locais.get(k))) v[uf] = (v[uf] || 0) + 1; return v; };
+    const certos = new Map(loc), ufLoc = new Map(ufDe);
+    for (const [k, c] of cand) {
+      if (c.length < 2) continue;
+      const o = locais.get(k);
+      for (const v of [votos(x => x.r === o.r && x.cl === o.cl), votos(x => x.r === o.r)]) {
+        const ord = c.map(x => [x, v[x[0]] || 0]).sort((a, z) => z[1] - a[1]);
+        if (ord[0][1] > 0 && ord[0][1] > (ord[1] ? ord[1][1] : 0)) { loc.set(k, [ord[0][0][1], ord[0][0][2]]); ufLoc.set(k, ord[0][0][0]); break; }
+      }
+      if (loc.has(k)) continue;
+      // nenhum estado em comum: o candidato mais perto das outras cidades do cluster (senão, da regional), se o segundo estiver bem mais longe
+      for (const f of [x => x.r === o.r && x.cl === o.cl, x => x.r === o.r]) {
+        const centro = media([...certos].filter(([kk]) => f(locais.get(kk))).map(([, ll]) => ll));
+        if (!centro) continue;
+        const ord = c.map(x => [x, distKm(centro[0], centro[1], x[1], x[2])]).sort((a, z) => a[1] - z[1]);
+        if (ord[0][1] <= 2500 && (!ord[1] || ord[1][1] >= 1.5 * ord[0][1] + 50)) { loc.set(k, [ord[0][0][1], ord[0][0][2]]); ufLoc.set(k, ord[0][0][0]); break; }
+      }
+    }
+    const clu = new Map(), reg = new Map(), semPos = [];
+    const pontos = f => [...loc].filter(([k]) => f(locais.get(k))).map(([, ll]) => ll);
+    for (const o of b.ents) {
+      if (o.g === 'CLUSTER' && !clu.has(o.r + '|' + o.cl)) clu.set(o.r + '|' + o.cl, media(pontos(x => x.r === o.r && x.cl === o.cl)));
+      if (o.g === 'REGIONAL' && !reg.has(o.r)) reg.set(o.r, media(pontos(x => x.r === o.r)) || REGIAO_APROX[normNome(o.r)] || null);
+    }
+    for (const [k, o] of locais) if (!loc.has(k)) semPos.push(o.l);
+    return (b._geo = { ibge, loc, clu, reg, semPos, ufLoc, locais });
+  }
+
+  // posição de uma entidade (null = sem posição): OLT fica na cidade dela
+  function posicao(b, ibge, o) {
+    const g = posicoes(b, ibge);
+    if (o.g === 'REGIONAL') return g.reg.get(o.r) || null;
+    if (o.g === 'CLUSTER') return g.clu.get(o.r + '|' + o.cl) || null;
+    if (o.g === 'CIDADE' || o.g === 'AT' || o.g === 'OLT') return g.loc.get(chaveLocal(o)) || null;
+    return null;
+  }
+
+  // estados (UF) onde a entidade tem cidades com posição: para destacar no mapa
+  function ufsDe(b, ibge, o) {
+    const g = posicoes(b, ibge), out = new Set();
+    for (const [k, uf] of g.ufLoc) {
+      const x = g.locais.get(k);
+      if (o.g === 'NACIONAL' || (x.r === o.r && (o.g === 'REGIONAL' || (x.cl === o.cl && (o.g === 'CLUSTER' || x.l === o.l))))) out.add(uf);
+    }
+    return [...out].sort();
+  }
+
   function csv(colunas, linhas, sep = ';') {
     const enc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     return [colunas.map(c => enc(c[1])).join(sep), ...linhas.map(o => colunas.map(c => enc(o[c[0]])).join(sep))].join('\r\n');
   }
 
-  const api = { NIVEIS, FAIXA, ROTULO, confere, abrir, card, serie, comparativo, produtos, abrangencia, mapa, nivelDoMapa, entidade,
-    minutosDesdeCorte, atrasado, csv };
+  const api = { NIVEIS, FAIXA, ROTULO, confere, abrir, card, serie, comparativo, produtos, oltsDe, abrangencia, mapa, nivelDoMapa, entidade,
+    minutosDesdeCorte, atrasado, normNome, posicoes, posicao, ufsDe, csv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RDLogica = api;
 })(typeof self !== 'undefined' ? self : globalThis);
