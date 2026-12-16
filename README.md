@@ -11,7 +11,7 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
   com quantas OLTs de cada uma estão em desvio; composição por produto; abrangência das anomalias (Consolidado ou Cards).
 - **Mapa**: Regional → Cluster → Cidade/AT → OLT. Cada círculo é uma entidade na cor da sua faixa, do tamanho dos entrantes; tocar abre os
   números e o botão **Abrir**. Filtro por faixa (Desvio, Atenção, Dentro, Sem baseline), trilha para voltar e "Ver tudo". Na OLT: busca,
-  tabela Essencial ou Completa, massiva e cobertura, paginação de 25. Toda tabela sai em **PNG** (até 40 linhas por imagem), **cópia** ou **CSV**.
+  tabela Essencial ou Completa, massiva e cobertura, paginação de 25. A tela inteira sai pelo botão **Enviar**.
 - **Posição no mapa**: o snapshot não traz coordenada. A cidade é achada pelo nome na tabela do IBGE (`municipios.js`, a mesma do app
   Dependência de Campo); nome que existe em mais de um estado decide pelo estado das outras cidades do cluster (depois, da regional) ou pela
   distância; "CIDADE - UF" usa o estado do nome. Cluster e regional ficam no centro das suas cidades. O que não tem posição (ATs, por exemplo)
@@ -27,6 +27,7 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
 
 | Versão | O que mudou |
 |---|---|
+| 2.1.0 | Evolução do dia abre em **30 min**; régua do volume no **escuro** igual à do claro; **Comparativo** com **Regionais / Clusters** e **Essencial / Completa** (Essencial = BDs, Δ esperado, OLTs e faixa), tocar numa regional **filtra sem sair da tela** e o botão **Ver no mapa** abre o Mapa no recorte; no Mapa, aprofundar **não rola mais para o topo**, Essencial/Completa em todos os níveis e a Completa mostra **onde fica** cada linha (regional, cluster, cidade/AT); **dica animada no primeiro uso**; saíram os botões **Imagem PNG / Copiar / CSV** das tabelas e o **Atualizar** do topo (o app se atualiza sozinho) |
 | 2.0.0 | Visual novo no modelo **V15 · Consolidação** (topo roxo, cartões, régua do volume, evolução do dia com régua de cortes, tabelas com PNG/cópia/CSV, abrangência Consolidado/Cards, premissas). **Mapa de verdade** (Leaflet, como o da Dependência de Campo): círculos por faixa, cidades posicionadas pela tabela do IBGE, popup com "Abrir", filtro por faixa, trava no celular. A fixture passou a ter 8 regionais com cidades reais (números inventados) |
 | 1.1.0 | Botão **📲 Enviar**: imagem da tela (Visão geral: volume, curva e comparativo regional; Mapas: a lista da página) com o resumo em texto, pela folha de compartilhar do celular (WhatsApp). Sem ela (computador, dentro do MAPI): salva a imagem e abre o WhatsApp com o resumo. A imagem leva a marca "uso interno" |
 | 1.0.0 | Primeira versão, a partir do POC "Radar CO Mobile": Visão geral e Mapas; login do HUB; modo MAPI. A inspeção técnica (SQL) do POC fica só no MAPI |

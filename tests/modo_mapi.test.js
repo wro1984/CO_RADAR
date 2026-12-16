@@ -37,7 +37,8 @@ test('os dados abertos não vão para o aparelho (só preferências da tela)', (
   const f = app.slice(app.indexOf('function receberDoMapi'), app.indexOf('async function carregar()'));
   assert.ok(!/caches|localStorage|indexedDB|\.put\(/.test(f));
   const prefs = [...app.matchAll(/guardar\('([a-z]+)'/g)].map(m => m[1]);
-  assert.deepStrictEqual([...new Set(prefs)].sort(), ['auto', 'produto', 'regional', 'tema']);
+  assert.deepStrictEqual([...new Set(prefs)].sort(), ['auto', 'dica', 'produto', 'regional', 'tema']);
+  assert.match(app, /guardar\('dica', '1'\)/);                                  // dica do primeiro uso: só a marca de "já vi"
   assert.match(app, /if \(d\.set === 'cartao' \|\| d\.set === 'abrangencia'\) guardar\(d\.set, d\.val\)/);   // + 2 escolhas da tela (cartão e abrangência)
 });
 

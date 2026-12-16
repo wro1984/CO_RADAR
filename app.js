@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.0.0';
+  const APP_VERSION = '2.1.0';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -35,8 +35,8 @@
   const ler = k => { try { return localStorage.getItem(PREF + k); } catch (e) { return null; } };
 
   let bruto = null, base = null, cred = null, gerado = null, ultimoCarregar = 0;
-  const tela = { regional: ler('regional') || '', produto: ler('produto') || 'GERAL', area: 'geral', tipo: 'ACUMULADO', foco: null,
-    caminho: [], busca: '', faixa: '', pg: 0, ordem: 'volume', detalhe: 'essencial',
+  const tela = { regional: ler('regional') || '', produto: ler('produto') || 'GERAL', area: 'geral', tipo: 'FAIXA', foco: null,
+    caminho: [], busca: '', faixa: '', pg: 0, ordem: 'volume', detalhe: 'essencial', compVisao: 'regionais', compDetalhe: 'essencial', compSel: null,
     cartao: ler('cartao') === 'cards' ? 'cards' : 'faixa', abrangencia: ler('abrangencia') === 'cards' ? 'cards' : 'consolidado' };
 
   // ---------- dados ----------
@@ -242,32 +242,42 @@
   const ordenar = (lista, p) => [...lista].sort((a, b) => tela.ordem === 'delta' ? (b.pesp ?? -Infinity) - (a.pesp ?? -Infinity)
     : tela.ordem === 'olt' ? L.oltsDe(base, p, b) - L.oltsDe(base, p, a) || b.n - a.n : b.n - a.n);
 
-  // tabela de entidades (o "comparativo" do modelo): toque numa linha aprofunda; OLT é o último nível
-  function tabelaCompleta(linhas, comOlts) {
-    const folha = linhas.length > 0 && linhas.every(o => o.g === 'OLT'), p = tela.produto;
-    return `<div class="table-wrap"><table class="table v10-table ${folha ? 'olt-terminal-table' : ''}"><thead><tr><th>Recorte</th><th>Entr.</th>${folha ? '<th>Massiva</th><th>Cobertura</th>' : ''}<th>Esperado</th><th>Limite</th><th>Δ esperado</th><th>Δ limite</th>${comOlts ? '<th>OLTs*</th>' : ''}<th>Faixa de desvio</th></tr></thead>
-      <tbody>${linhas.map(o => `<tr ${folha ? 'class="olt-terminal"' : `data-e="${o.e}" tabindex="0" role="button" aria-label="Abrir ${esc(nomeDe(o))}" class="${o.g === 'REGIONAL' && o.r === tela.regional ? 'selected' : ''}"`}>
-        <td>${esc(nomeDe(o))}${folha ? '' : ' ›'}</td><td><b>${fmt(o.n)}</b></td>
-        ${folha ? `<td><span class="massiva-tag ${o.mv ? 'linked' : ''}">${massiva(o)}</span></td><td class="massiva-count"><b>${cobertura(o)}</b></td>` : ''}
-        <td>${fmt(o.esp)}</td><td>${fmt(o.lim)}</td><td><b class="v11-delta ${cls(o)}">${pct(o.pesp)}</b><small>${fmtDelta(o.desp)} BDs</small></td>
-        <td><b class="v11-delta ${cls(o)}">${pct(o.plim)}</b><small>${fmtDelta(o.dlim)} BDs</small></td>${comOlts ? `<td class="olt-neutral">${fmt(L.oltsDe(base, p, o))}</td>` : ''}
+  // onde fica a entidade (coluna "Local" da tabela Completa): cluster → regional; cidade/AT → cluster; OLT → cidade/AT
+  const localDe = o => o.g === 'CLUSTER' ? bonito(o.r) : (o.g === 'CIDADE' || o.g === 'AT') ? `${o.g === 'AT' ? 'AT' : 'Cidade'} · ${nomeDe({ g: 'CLUSTER', id: o.cl })}`
+    : o.g === 'OLT' ? `${bonito(o.l)}${o.tl === 'AT' ? ' (AT)' : ''}` : '';
+  const rotuloLocal = linhas => { const g = linhas[0] && linhas[0].g; return g === 'CLUSTER' ? 'Regional' : g === 'OLT' ? 'Cidade / AT' : (g === 'CIDADE' || g === 'AT') ? 'Tipo · cluster' : ''; };
+
+  // tabela de entidades (o "comparativo" do modelo). Essencial: recorte, BDs, Δ esperado, OLTs e faixa; Completa: tudo + onde fica.
+  // `acao` = atributo do toque na linha: data-e (mapa: aprofunda) ou data-comp (visão geral: filtra sem sair da tela). OLT é o último nível.
+  function tabelaCompleta(linhas, comOlts, opc = {}) {
+    const folha = linhas.length > 0 && linhas.every(o => o.g === 'OLT'), p = tela.produto, ess = opc.essencial, acao = opc.acao || 'e';
+    const local = !ess && rotuloLocal(linhas), selec = o => (o.g === 'REGIONAL' && o.r === tela.regional) || (opc.sel != null && o.e === opc.sel);
+    return `<div class="table-wrap"><table class="table v10-table ${folha ? 'olt-terminal-table' : ''} ${ess ? 'essencial' : ''}"><thead><tr><th>Recorte</th>${local ? `<th>${local}</th>` : ''}<th>${ess ? 'BDs' : 'Entr.'}</th>${folha && !ess ? '<th>Massiva</th><th>Cobertura</th>' : ''}${ess ? '' : '<th>Esperado</th><th>Limite</th>'}<th>Δ esperado</th>${ess ? '' : '<th>Δ limite</th>'}${comOlts ? '<th>OLTs*</th>' : ''}<th>Faixa${ess ? '' : ' de desvio'}</th></tr></thead>
+      <tbody>${linhas.map(o => `<tr ${folha ? 'class="olt-terminal"' : `data-${acao}="${o.e}" tabindex="0" role="button" aria-label="${acao === 'comp' ? 'Filtrar' : 'Abrir'} ${esc(nomeDe(o))}" class="${selec(o) ? 'selected' : ''}"`}>
+        <td>${esc(nomeDe(o))}${folha ? '' : ' ›'}</td>${local ? `<td class="local">${esc(localDe(o))}</td>` : ''}<td><b>${fmt(o.n)}</b></td>
+        ${folha && !ess ? `<td><span class="massiva-tag ${o.mv ? 'linked' : ''}">${massiva(o)}</span></td><td class="massiva-count"><b>${cobertura(o)}</b></td>` : ''}
+        ${ess ? '' : `<td>${fmt(o.esp)}</td><td>${fmt(o.lim)}</td>`}<td><b class="v11-delta ${cls(o)}">${pct(o.pesp)}</b><small>${fmtDelta(o.desp)} BDs</small></td>
+        ${ess ? '' : `<td><b class="v11-delta ${cls(o)}">${pct(o.plim)}</b><small>${fmtDelta(o.dlim)} BDs</small></td>`}${comOlts ? `<td class="olt-neutral">${fmt(L.oltsDe(base, p, o))}</td>` : ''}
         <td>${band(o)}</td></tr>`).join('')}</tbody></table></div>`;
   }
+  const tabela = (linhas, comOlts, opc) => linhas.length ? tabelaCompleta(linhas, comOlts, opc) : vazio();
 
-  // exportação: a tabela inteira do recorte (todas as linhas filtradas), no aparelho da pessoa
-  const exportaveis = new Map();
-  const ferramentas = id => `<div class="export-tools"><button type="button" data-export="png" data-table-id="${id}" title="Gerar imagem da tabela">▧ Imagem PNG</button><button type="button" data-export="copy" data-table-id="${id}">▤ Copiar tabela</button><button type="button" data-export="csv" data-table-id="${id}">↓ CSV</button></div>`;
-  function tabela(linhas, id, titulo, comOlts) {
-    exportaveis.set(id, { linhas, titulo, comOlts, escopo: recorteTxt() });
-    return ferramentas(id) + (linhas.length ? tabelaCompleta(linhas, comOlts) : vazio());
+  // Comparativo da visão geral: Regionais ou Clusters (da regional escolhida, ou do Brasil). Tocar numa regional FILTRA (sem sair da tela) e
+  // mostra os clusters dela; tocar num cluster o marca. "Ver no mapa" abre o Mapa já no recorte.
+  function clustersDe(p) {
+    return (base.porProd[p] || []).filter(o => o.g === 'CLUSTER' && (!tela.regional || o.r === tela.regional));
   }
-
   function comparativo() {
-    const comp = ordenar(L.comparativo(base, tela.produto), tela.produto), nd = comp.filter(o => o.st === 'D').length;
-    return `<section class="section wide">${heading('Comparativo regional', `<span class="micro">${nd}/${comp.length} em desvio</span>`)}
-      <div class="row"><span class="muted">Acumulado · todas</span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
-      ${tabela(comp, 'regional', 'Comparativo regional', true)}
-      <p class="note">* OLTs acima do próprio limite. Toque em uma regional para abrir o mapa dela. Deslize a tabela para ver todas as colunas.</p></section>`;
+    const p = tela.produto, cl = tela.compVisao === 'clusters';
+    const lista = ordenar(cl ? clustersDe(p) : L.comparativo(base, p), p), nd = lista.filter(o => o.st === 'D').length;
+    const sel = tela.compSel != null ? L.entidade(base, tela.compSel, p) : null;
+    const filtro = tela.regional || sel ? `<div class="comp-filtro"><span>${I('map')}<b>${esc([tela.regional ? bonito(tela.regional) : 'Brasil', sel ? nomeDe(sel) : ''].filter(Boolean).join(' › '))}</b></span>
+        <button type="button" class="comp-mapa" data-vermapa="1">Ver no mapa ›</button><button type="button" class="comp-limpa" data-complimpa="1" aria-label="Voltar para o Brasil">✕</button></div>` : '';
+    return `<section class="section wide comparativo" id="cComp">${heading('Comparativo', `<span class="micro">${nd}/${lista.length} em desvio</span>`)}
+      <div class="comp-barra">${seg('compVisao', [['regionais', 'Regionais'], ['clusters', 'Clusters']])}${seg('compDetalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>
+      <div class="row"><span class="muted">Acumulado · ${cl ? (tela.regional ? 'clusters de ' + esc(bonito(tela.regional)) : 'todos os clusters') : 'todas as regionais'}</span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
+      ${filtro}<div class="comp-tabela">${tabela(lista, true, { essencial: tela.compDetalhe === 'essencial', acao: 'comp', sel: tela.compSel })}</div>
+      <p class="note">* OLTs acima do próprio limite. Toque ${cl ? 'num cluster para marcá-lo' : 'numa regional para filtrar a visão geral (e ver os clusters dela)'}; depois use <b>Ver no mapa</b>. Deslize a tabela para o lado para ver todas as colunas.</p></section>`;
   }
 
   function produtosResumo() {
@@ -339,15 +349,15 @@
       const paginas = Math.max(1, Math.ceil(m.linhas.length / POR_PAGINA));
       tela.pg = Math.min(tela.pg, paginas - 1);
       const pagina = ordenar(m.linhas, tela.produto).slice(tela.pg * POR_PAGINA, (tela.pg + 1) * POR_PAGINA);
-      exportaveis.set('olts', { linhas: ordenar(m.linhas, tela.produto), titulo: 'OLTs', comOlts: false, escopo: recorteTxt() });
       lista = `<div class="olt-controls so-busca"><input id="busca" type="search" value="${esc(tela.busca)}" placeholder="Buscar OLT" aria-label="Buscar OLT"></div>
-        <div class="olt-toolbar"><span class="muted">${fmt(m.linhas.length)} de ${fmt(todos.length)} OLTs${tela.faixa ? ` · ${esc(L.ROTULO[tela.faixa])}` : ''}</span>${seg('detalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>${ferramentas('olts')}
+        <div class="olt-toolbar"><span class="muted">${fmt(m.linhas.length)} de ${fmt(todos.length)} OLTs${tela.faixa ? ` · ${esc(L.ROTULO[tela.faixa])}` : ''}</span>${seg('detalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>
         ${tela.detalhe === 'completa' && pagina.length ? tabelaCompleta(pagina, false) : `<div class="table-wrap compact-wrap"><table class="table compact-olt"><thead><tr><th>OLT</th><th>BDs</th><th>Massiva</th><th>Cobertura</th><th>Faixa</th></tr></thead><tbody>${pagina.map(o => `<tr><td>${esc(o.id)}</td><td><b>${fmt(o.n)}</b></td><td><span class="massiva-tag ${o.mv ? 'linked' : ''}">${massiva(o)}</span></td><td class="massiva-count"><b>${cobertura(o)}</b></td><td>${band(o)}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma OLT encontrada.</td></tr>'}</tbody></table></div>`}
         <div class="olt-pages"><button type="button" data-pg="-1" ${tela.pg === 0 ? 'disabled' : ''}>‹ Anterior</button><span>${tela.pg + 1} / ${paginas}</span><button type="button" data-pg="1" ${tela.pg + 1 >= paginas ? 'disabled' : ''}>Próxima ›</button></div>
-        <p class="note">Cobertura: BDs em massiva / BDs entrantes. Último nível de navegação. A exportação leva todas as OLTs filtradas, com todas as colunas.</p>`;
+        <p class="note">Cobertura: BDs em massiva / BDs entrantes. Último nível de navegação. A tabela Completa mostra também a cidade/AT de cada OLT.</p>`;
     } else {
       lista = `<div class="row"><span class="micro">Acumulado · ${esc(corteHM())}</span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
-        ${tabela(ordenar(m.linhas, tela.produto), 'mapa', nomeNivel[m.nivel], true)}
+        <div class="comp-barra">${seg('detalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>
+        ${tabela(ordenar(m.linhas, tela.produto), true, { essencial: tela.detalhe === 'essencial' })}
         <p class="note">Toque para aprofundar: regional → cluster → cidade/AT → OLT.${tela.faixa ? ` Filtrado: ${esc(L.ROTULO[tela.faixa])} (toque de novo no filtro do mapa para ver todas).` : ''}</p>`;
     }
     return `<div class="view"><section class="section wide">${heading(esc(cur && cur.g !== 'NACIONAL' ? nomeDe(cur) : 'Distribuição nacional'), `<span class="micro">Acumulado · ${esc(corteHM())}</span>`)}${crumb}${mapa}${detalhe}</section>
@@ -512,73 +522,7 @@
     clearTimeout(aviso.t); aviso.t = setTimeout(() => { el.hidden = true; }, 4500);
   }
 
-  // ---------- exportação das tabelas ----------
-  function matriz(obj) {
-    const folha = obj.linhas.length > 0 && obj.linhas.every(o => o.g === 'OLT');
-    const cab = ['Recorte', 'Entrantes', 'Esperado', 'Limite', 'Δ esperado %', 'Δ esperado BDs', 'Δ limite %', 'Δ limite BDs'];
-    if (folha) cab.push('Massiva', 'Cobertura');
-    if (obj.comOlts && !folha) cab.push('OLTs em desvio');
-    cab.push('Faixa');
-    const linhas = obj.linhas.map(o => {
-      const a = [nomeDe(o), fmt(o.n), fmt(o.esp), fmt(o.lim), pct(o.pesp), fmtDelta(o.desp), pct(o.plim), fmtDelta(o.dlim)];
-      if (folha) a.push(massiva(o), cobertura(o));
-      if (obj.comOlts && !folha) a.push(fmt(L.oltsDe(base, tela.produto, o)));
-      a.push(L.ROTULO[o.st] || o.st);
-      return a;
-    });
-    return { cab, linhas, folha };
-  }
-  async function copiarTexto(t) {
-    if (navigator.clipboard && window.isSecureContext) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* segue */ } }
-    const x = document.createElement('textarea'); x.value = t; x.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
-    document.body.append(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } x.remove(); return ok;
-  }
-  function imagemTabela(obj, cab, linhas, parte, total) {
-    const escuro = $('device').dataset.theme !== 'light';
-    const bg = escuro ? '#1B2330' : '#FFFFFF', sup = escuro ? '#263142' : '#F0EDF3', ink = escuro ? '#F6F8FB' : '#24212A', mut = escuro ? '#C8D0DA' : '#6F6876', lin = escuro ? '#334154' : '#E6E4E9';
-    const cores = escuro ? { green: '#68D7B3', amber: '#F5C96A', red: '#FF8686', gray: '#C8D0DA' } : { green: '#23745B', amber: '#98630A', red: '#B53549', gray: '#6F6876' };
-    const larg = cab.map((h, i) => i === 0 ? 220 : Math.max(115, h.length * 9 + 24)), W = larg.reduce((a, b) => a + b, 0) + 40, H = 154 + linhas.length * 39 + 40;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const c = cv.getContext('2d');
-    c.fillStyle = bg; c.fillRect(0, 0, W, H); c.fillStyle = '#660099'; c.fillRect(0, 0, W, 52);
-    c.font = 'bold 22px Arial'; c.fillStyle = '#fff'; c.fillText('Radar CO | ' + obj.titulo, 20, 33);
-    c.fillStyle = ink; c.font = 'bold 16px Arial'; c.fillText(`${obj.escopo} · ${tela.produto} · ${dataBr()} corte ${corteHM()}`, 20, 78);
-    c.font = '13px Arial'; c.fillStyle = mut; c.fillText(`Uso interno · ${obj.linhas.length} registros · ${parte}/${total}`, 20, 101);
-    c.fillStyle = sup; c.fillRect(20, 115, W - 40, 39);
-    let x = 20; c.font = 'bold 13px Arial'; cab.forEach((h, i) => { c.fillStyle = ink; c.fillText(h, x + 9, 139); x += larg[i]; });
-    linhas.forEach((r, j) => {
-      const y = 154 + j * 39, o = obj.linhas[(parte - 1) * 40 + j], st = cls(o);
-      c.fillStyle = j % 2 ? sup : bg; c.fillRect(20, y, W - 40, 39);
-      c.strokeStyle = lin; c.beginPath(); c.moveTo(20, y + 39); c.lineTo(W - 20, y + 39); c.stroke();
-      let xx = 20;
-      r.forEach((v, i) => { const sem = i === 4 || i === 6 || i === r.length - 1; c.fillStyle = sem ? cores[st] : ink; c.font = (sem || i === 1 ? 'bold ' : '') + '14px Arial'; c.fillText(String(v), xx + 9, y + 24, larg[i] - 18); xx += larg[i]; });
-    });
-    c.fillStyle = mut; c.font = '12px Arial'; c.fillText(`Uso interno · Radar CO v${APP_VERSION} · Cobertura = BDs em massiva / entrantes (OLT).`, 20, H - 16);
-    return cv;
-  }
-  const nomeTabela = (id, ext) => `radar_${(bruto.data || '').replace(/-/g, '')}_${corteHM().replace(':', '')}_${tela.produto}_${id}.${ext}`;
-  async function exportar(tipo, id) {
-    const obj = exportaveis.get(id); if (!obj) return;
-    const { cab, linhas } = matriz(obj);
-    if (!linhas.length) { aviso('Não há registros para exportar.'); return; }
-    if (tipo === 'copy') {
-      const t = [cab, ...linhas].map(r => r.join('\t')).join('\n');
-      if (await copiarTexto(t)) { aviso('Tabela copiada. Cole no Teams ou no Excel.'); return; }
-      baixarArquivo(nomeTabela(id, 'tsv'), '﻿' + t, 'text/plain;charset=utf-8'); aviso('Cópia bloqueada pelo navegador: salvei um arquivo TSV.'); return;
-    }
-    if (tipo === 'csv') {
-      baixarArquivo(nomeTabela(id, 'csv'), '﻿' + [cab, ...linhas].map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\r\n'), 'text/csv;charset=utf-8');
-      aviso('CSV gerado com todos os registros do recorte.'); return;
-    }
-    const total = Math.ceil(linhas.length / 40);
-    const gera = i => imagemTabela(obj, cab, linhas.slice(i * 40, (i + 1) * 40), i + 1, total).toBlob(b => { if (b) baixarArquivo(nomeTabela(id + (total > 1 ? '_' + (i + 1) : ''), 'png'), b, 'image/png'); }, 'image/png');
-    if (total === 1) { gera(0); aviso('Imagem da tabela gerada.'); return; }
-    $('modalbody').innerHTML = `<div class="row"><h3>Imagens da tabela</h3><button type="button" class="iconbtn" data-action="close" aria-label="Fechar">×</button></div>
-      <p>${linhas.length} registros · ${total} imagens de até 40 linhas. Escolha uma página ou use o CSV para o conjunto completo.</p>
-      <div class="image-page-list">${Array.from({ length: total }, (_, i) => `<button type="button" data-img-part="${i}">Imagem ${i + 1} · linhas ${i * 40 + 1}–${Math.min(linhas.length, (i + 1) * 40)}</button>`).join('')}</div>`;
-    $('modalbody').querySelectorAll('[data-img-part]').forEach(b => { b.onclick = () => gera(+b.dataset.imgPart); });
-    if (!$('modal').open) $('modal').showModal();
-  }
+  // (as tabelas não exportam mais: PNG, cópia e CSV saíram na 2.1.0; a tela inteira vai pelo botão Enviar)
   function baixarArquivo(nome, conteudo, tipo) {
     const a = document.createElement('a'), url = URL.createObjectURL(conteudo instanceof Blob ? conteudo : new Blob([conteudo], { type: tipo }));
     a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
@@ -729,37 +673,93 @@
     if (s && bruto && Date.now() - ultimoCarregar >= s * 1000) { ultimoCarregar = Date.now(); carregar(); }
   }
 
+  // ---------- dica do primeiro uso (só uma vez por aparelho) ----------
+  // Na primeira visão geral com dados: a tela rola até o comparativo, o resto escurece e um balão animado mostra que tocar numa regional
+  // filtra (e leva ao mapa pelo "Ver no mapa") e que a tabela Completa desliza para o lado. "Entendi", Esc ou tocar fora fecham e não volta mais.
+  function talvezDica() {
+    if (ler('dica') || tela.area !== 'geral' || $('dica')) return;
+    const alvo = document.querySelector('#cComp .comp-tabela');
+    if (!alvo) return;
+    const sc = $('content');
+    sc.scrollTop += alvo.getBoundingClientRect().top - sc.getBoundingClientRect().top - 70;      // a tabela no alto, o balão embaixo dela
+    setTimeout(() => {
+      if ($('dica') || !document.body.contains(alvo)) return;
+      alvo.classList.add('dica-alvo');
+      const d = document.createElement('div');
+      d.id = 'dica'; d.className = 'dica'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Dica');
+      d.innerHTML = `<div class="dica-fundo" data-dica="fora"></div><div class="dica-balao"><div class="dica-mao" aria-hidden="true"><span>👆</span><i></i></div>
+        <b>Toque numa regional para filtrar</b><p>A tabela filtra a visão geral e mostra os clusters da regional; depois, <b>Ver no mapa</b> abre o Mapa já nesse recorte. Em <b>Completa</b> ela tem mais colunas: arraste para o lado para ver todas.</p>
+        <button type="button" data-dica="ok">Entendi</button></div>`;
+      $('device').appendChild(d);
+      const r = alvo.getBoundingClientRect(), dev = $('device').getBoundingClientRect(), b = d.querySelector('.dica-balao');
+      const nav = $('nav').getBoundingClientRect();
+      const fundo = Math.min(r.bottom, nav.top - b.offsetHeight - 24);
+      const embaixo = fundo > r.top + 80;
+      b.style.top = (embaixo ? fundo - dev.top + 14 : Math.max(8, r.top - dev.top - 14 - b.offsetHeight)) + 'px';
+      b.classList.toggle('acima', !embaixo);
+      // a tabela "mostra" que desliza: vai um pouco para a esquerda e volta
+      const w = alvo.querySelector('.table-wrap');
+      if (w && w.scrollWidth > w.clientWidth && w.scrollTo) { setTimeout(() => w.scrollTo({ left: 90, behavior: 'smooth' }), 400); setTimeout(() => w.scrollTo({ left: 0, behavior: 'smooth' }), 1400); }
+    }, 350);
+  }
+  function fecharDica() {
+    const d = $('dica'); if (d) d.remove();
+    document.querySelectorAll('.dica-alvo').forEach(x => x.classList.remove('dica-alvo'));
+    guardar('dica', '1');
+  }
+
   // ---------- desenho ----------
   function desenhar(doTopo) {
     if (!base) return;
     const sc = $('content'), y = sc.scrollTop;
-    exportaveis.clear();
     sc.innerHTML = intro() + (tela.area === 'mapa' ? telaMapa() : telaGeral());
     $('nav').hidden = false; $('btCompartilhar').hidden = false;
     $('nav').innerHTML = [['geral', 'home', 'Visão geral'], ['mapa', 'map', 'Mapa']].map(([a, ic, rot]) =>
       `<button type="button" data-area="${a}" class="${tela.area === a ? 'on' : ''}" aria-current="${tela.area === a ? 'page' : 'false'}"><span class="nav-icon">${I(ic)}</span>${rot}</button>`).join('');
     if (tela.area === 'mapa') montarMapa();
     sc.scrollTop = doTopo ? 0 : y;
+    if (tela.area === 'geral' && !ler('dica')) setTimeout(talvezDica, 900);
   }
 
   function limparMapa() { tela.caminho = []; tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
   function mudarRegional(r) { tela.regional = r; guardar('regional', r); limparMapa(); }
 
-  // tocar numa entidade: na Visão geral abre o mapa dela; no mapa, desce um nível (OLT é o último)
+  // tocar numa entidade no mapa (tabela ou "Abrir" do círculo): desce um nível (OLT é o último) SEM rolar a tela; o mapa se reenquadra sozinho
   function abrirEntidade(e) {
     const o = L.entidade(base, Number(e), tela.produto);
     if (!o || o.g === 'OLT') return;
     if (MAP) MAP.closePopup();
-    if (o.g === 'REGIONAL') { tela.area = 'mapa'; mudarRegional(o.r); }
-    else { tela.area = 'mapa'; tela.caminho.push(o); tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
+    if (o.g === 'REGIONAL') mudarRegional(o.r);
+    else { tela.caminho.push(o); tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
+    tela.area = 'mapa';
+    desenhar();
+  }
+
+  // tocar numa linha do comparativo (visão geral): regional filtra a tela toda e mostra os clusters dela; cluster fica marcado. Não sai da tela.
+  function filtrarComparativo(e) {
+    const o = L.entidade(base, Number(e), tela.produto);
+    if (!o) return;
+    if (o.g === 'REGIONAL') {
+      if (tela.regional === o.r) { mudarRegional(''); tela.compVisao = 'regionais'; }
+      else { mudarRegional(o.r); tela.compVisao = 'clusters'; }
+      tela.compSel = null;
+    } else tela.compSel = tela.compSel === o.e ? null : o.e;
+    desenhar();
+    const t = document.getElementById('cComp'); if (t && t.getBoundingClientRect().top < 60) t.scrollIntoView({ block: 'start' });
+  }
+  function verNoMapa() {
+    const sel = tela.compSel != null ? L.entidade(base, tela.compSel, tela.produto) : null;
+    if (sel && sel.r !== tela.regional) mudarRegional(sel.r);
+    tela.area = 'mapa'; limparMapa();
+    if (sel && sel.g === 'CLUSTER') tela.caminho = [sel];
     desenhar(true);
   }
 
   function aoTocar(ev) {
-    const t = ev.target.closest('[data-set],[data-produto],[data-area],[data-e],[data-trilha],[data-faixa],[data-pg],[data-export],[data-action],[data-act]');
+    const t = ev.target.closest('[data-set],[data-produto],[data-area],[data-e],[data-comp],[data-vermapa],[data-complimpa],[data-dica],[data-trilha],[data-faixa],[data-pg],[data-action],[data-act]');
     if (!t || t.disabled) return;
     const d = t.dataset;
-    if (d.export) { exportar(d.export, d.tableId); return; }
+    if (d.dica) { fecharDica(); return; }
     if (d.action) { if (d.action === 'close') $('modal').close(); else if (bruto) premissas(); return; }
     if (!base) return;
     if (d.set) {
@@ -767,20 +767,25 @@
       if (d.set === 'tipo') tela.foco = null;
       if (d.set === 'cartao' || d.set === 'abrangencia') guardar(d.set, d.val);
       if (d.set === 'ordem' || d.set === 'detalhe') tela.pg = 0;
+      if (d.set === 'compVisao') tela.compSel = null;
       desenhar();
     } else if (d.produto) {
       tela.produto = d.produto; guardar('produto', tela.produto); tela.pg = 0;
       tela.caminho = tela.caminho.map(o => L.entidade(base, o.e, tela.produto)).filter(Boolean);
       desenhar();
     } else if (d.area) {
+      if ($('dica')) fecharDica();
       if (tela.area !== d.area) { tela.area = d.area; limparMapa(); }
       desenhar(true);
     } else if (d.e !== undefined) abrirEntidade(d.e);
+    else if (d.comp !== undefined) filtrarComparativo(d.comp);
+    else if (d.vermapa) verNoMapa();
+    else if (d.complimpa) { mudarRegional(''); tela.compSel = null; tela.compVisao = 'regionais'; desenhar(); }
     else if (d.trilha !== undefined) {
       const n = Number(d.trilha);
       if (n === 0) mudarRegional('');
       else { tela.caminho = tela.caminho.slice(0, n - 1); tela.busca = ''; tela.faixa = ''; tela.pg = 0; mapFit = true; }
-      desenhar(true);
+      desenhar();
     } else if (d.faixa) { tela.faixa = tela.faixa === d.faixa ? '' : d.faixa; tela.pg = 0; mapFit = true; desenhar(); }
     else if (d.pg) { tela.pg = Math.max(0, tela.pg + Number(d.pg)); desenhar(); }
     else if (d.act === 'mapall') { if (MAP) MAP.closePopup(); mapFit = true; desenharMapa(); }
@@ -818,6 +823,8 @@
     document.addEventListener('click', aoTocar);
     document.addEventListener('keydown', ev => {
       if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-e]:not(button)')) { ev.preventDefault(); abrirEntidade(ev.target.dataset.e); }
+      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches && ev.target.matches('[data-comp]')) { ev.preventDefault(); filtrarComparativo(ev.target.dataset.comp); }
+      if (ev.key === 'Escape' && $('dica')) fecharDica();
     });
     let tBusca = null;
     document.addEventListener('input', ev => {
@@ -832,7 +839,7 @@
       }
     });
     document.addEventListener('change', ev => {
-      if (ev.target.id === 'regional') { mudarRegional(ev.target.value); desenhar(true); }
+      if (ev.target.id === 'regional') { mudarRegional(ev.target.value); tela.compSel = null; if (!tela.regional) tela.compVisao = 'regionais'; desenhar(true); }
       if (ev.target.id === 'selAuto') { guardar('auto', ev.target.value); reiniciarContagem(); }
     });
     $('modal').addEventListener('click', ev => { if (ev.target === $('modal')) $('modal').close(); });
@@ -841,7 +848,6 @@
       const t = $('device').dataset.theme === 'light' ? 'dark' : 'light';
       aplicarTema(t); guardar('tema', t);
     });
-    $('btAtualizar').addEventListener('click', () => { ultimoCarregar = Date.now(); carregar(); });
     let tLarg = null;
     window.addEventListener('resize', () => { clearTimeout(tLarg); tLarg = setTimeout(() => { ajustarLargura(); if (base && tela.area === 'geral') desenhar(); }, 150); });
     // o service worker novo assume: recarrega uma vez para não ficar com arquivos de versões diferentes
