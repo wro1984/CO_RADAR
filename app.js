@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.2.0';
+  const APP_VERSION = '2.3.0';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -603,23 +603,31 @@
     return true;
   }
 
-  // imagem da página Mapa: o mapa (como está na tela) + a tabela da página (as mesmas colunas da Essencial)
+  // colunas da Completa na imagem (as mesmas da tela): esperado, limite e os dois desvios
+  const COLS_COMPLETA = ['Esperado', 'Limite', 'Δ esperado', 'Δ limite'], LARG_COMPLETA = [90, 90, 130, 130];
+  const valoresCompleta = o => [fmt(o.esp), fmt(o.lim), `${pct(o.pesp)} (${fmtDelta(o.desp)})`, `${pct(o.plim)} (${fmtDelta(o.dlim)})`];
+  const modoTxt = completa => completa ? 'Completa' : 'Essencial';
+
+  // imagem da página Mapa: o mapa (como está na tela) + a tabela da página, no modo escolhido na tela (Essencial ou Completa)
   function canvasMapa() {
-    const m = recorteMapa(), olt = m.nivel === 'OLT', p = tela.produto, ab = ABAIXO[m.nivel];
+    const m = recorteMapa(), olt = m.nivel === 'OLT', p = tela.produto, ab = ABAIXO[m.nivel], comp = tela.detalhe === 'completa';
     const todas = ordenar(m.linhas, p), linhas = olt ? todas.slice(tela.pg * POR_PAGINA, (tela.pg + 1) * POR_PAGINA) : todas.slice(0, 40);
-    const cols = olt ? ['OLT', 'BDs', 'Massiva', 'Cobertura', 'Vs. esp.', 'Faixa'] : ['Recorte', 'BDs', 'Vs. esp.', 'OLTs*', ...(ab ? [ab[1]] : []), 'Faixa'];
-    const larg = olt ? [230, 90, 110, 120, 120, 130] : [250, 100, 120, 90, ...(ab ? [110] : []), 130];
+    const cols = olt ? ['OLT', 'BDs', 'Massiva', 'Cobertura', ...(comp ? COLS_COMPLETA : ['Vs. esp.']), 'Faixa']
+      : ['Recorte', 'BDs', ...(comp ? COLS_COMPLETA : ['Vs. esp.']), 'OLTs*', ...(ab ? [ab[1]] : []), 'Faixa'];
+    const larg = olt ? [210, 80, 100, 110, ...(comp ? LARG_COMPLETA : [120]), 130]
+      : [230, 90, ...(comp ? LARG_COMPLETA : [120]), 80, ...(ab ? [110] : []), 130];
     const W = Math.max(760, larg.reduce((a, b) => a + b, 0) + 48), MH = 440;
     const temMapa = !!(MAP && mapEl.isConnected && mapEl.clientWidth);
     const H = 88 + (temMapa ? MH + 24 : 0) + 60 + Math.max(1, linhas.length) * 36 + 70;
     const { can, c } = tela2d(W, H);
-    cabecalho(c, W, `Mapa · ${nomeNivel[m.nivel]}${olt ? ` · página ${tela.pg + 1}` : ''}`);
+    cabecalho(c, W, `Mapa · ${nomeNivel[m.nivel]}${olt ? ` · página ${tela.pg + 1}` : ''} · ${modoTxt(comp)}`);
     let y = 104;
     if (temMapa && desenharMapaNaImagem(c, 24, y, W - 48, MH)) y += MH + 24;
     c.fillStyle = '#252d3a'; c.font = 'bold 15px system-ui';
     c.fillText(`${nomeNivel[m.nivel]} · ${recorteTxt()}${tela.faixa ? ' · ' + L.ROTULO[tela.faixa] : ''}${!olt && todas.length > linhas.length ? ` (as ${linhas.length} primeiras de ${todas.length})` : ''}`, 24, y + 6, W - 48);
-    linhasTabela(c, W, y + 34, cols, larg, linhas, o => olt ? [o.id, fmt(o.n), massiva(o), cobertura(o), pct(o.pesp), L.ROTULO[o.st]]
-      : [nomeDe(o), fmt(o.n), pct(o.pesp), fmt(L.oltsDe(base, p, o)), ...(ab ? [fmt(L.desvioAbaixo(base, p, o, ab[0]))] : []), L.ROTULO[o.st]]);
+    const desvio = o => comp ? valoresCompleta(o) : [pct(o.pesp)];
+    linhasTabela(c, W, y + 34, cols, larg, linhas, o => olt ? [o.id, fmt(o.n), massiva(o), cobertura(o), ...desvio(o), L.ROTULO[o.st]]
+      : [nomeDe(o), fmt(o.n), ...desvio(o), fmt(L.oltsDe(base, p, o)), ...(ab ? [fmt(L.desvioAbaixo(base, p, o, ab[0]))] : []), L.ROTULO[o.st]]);
     c.fillStyle = '#606b7b'; c.font = '12px system-ui';
     c.fillText('* em desvio (acima do próprio limite) embaixo de cada linha.', 24, H - 34);
     rodape(c, W, H);
@@ -629,7 +637,10 @@
   function canvasGeral() {
     const reg = tela.regional, p = tela.produto, card = L.card(base, reg, p), comp = L.comparativo(base, p);
     const pontos = L.serie(base, reg, p, 'FAIXA'), ab = L.abrangencia(base, p, reg ? (o => o.r === reg) : null).OLT;
-    const W = 760, H = 88 + 150 + 240 + 50 + comp.length * 36 + 110;
+    const completa = tela.compDetalhe === 'completa';
+    const cols = ['Regional', 'BDs', ...(completa ? COLS_COMPLETA : ['Esperado', 'Vs. esp.']), 'OLTs*', 'Cluster*', 'Faixa'];
+    const larg = [150, 90, ...(completa ? LARG_COMPLETA : [100, 100]), 80, 90, 110];
+    const W = Math.max(760, larg.reduce((a, b) => a + b, 0) + 48), H = 88 + 150 + 240 + 50 + comp.length * 36 + 110;
     const { can, c } = tela2d(W, H);
     cabecalho(c, W, `Visão geral · ${reg || 'Brasil'}`);
     // volume
@@ -663,9 +674,9 @@
     }
     // comparativo regional
     y += 260;
-    c.fillStyle = '#252d3a'; c.font = 'bold 15px system-ui'; c.fillText(`Comparativo regional · ${p}`, 24, y);
-    linhasTabela(c, W, y + 26, ['Regional', 'BDs', 'Esperado', 'Vs. esp.', 'OLTs*', 'Cluster*', 'Faixa'], [150, 90, 100, 100, 80, 90, 110], comp,
-      o => [bonito(o.id), fmt(o.n), fmt(o.esp), pct(o.pesp), fmt(o.oltsDesvio), fmt(L.desvioAbaixo(base, p, o, 'CLUSTER')), L.ROTULO[o.st]]);
+    c.fillStyle = '#252d3a'; c.font = 'bold 15px system-ui'; c.fillText(`Comparativo regional · ${p} · ${modoTxt(completa)}`, 24, y);
+    linhasTabela(c, W, y + 26, cols, larg, comp,
+      o => [bonito(o.id), fmt(o.n), ...(completa ? valoresCompleta(o) : [fmt(o.esp), pct(o.pesp)]), fmt(o.oltsDesvio), fmt(L.desvioAbaixo(base, p, o, 'CLUSTER')), L.ROTULO[o.st]]);
     y += 26 + 10 + comp.length * 36 + 30;
     if (ab) { c.fillStyle = '#252d3a'; c.font = '14px system-ui'; c.fillText(`OLTs em desvio: ${ab.desvio} de ${ab.comBaseline} com baseline (${ab.pct == null ? '—' : String(ab.pct).replace('.', ',') + '%'})${reg ? ' na ' + reg : ''}`, 24, y); }
     rodape(c, W, H);

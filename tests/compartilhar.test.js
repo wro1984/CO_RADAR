@@ -30,3 +30,12 @@ test('botão no lugar e nada carregado de fora (CSP)', () => {
   assert.match(app, /\$\('btCompartilhar'\)\.addEventListener\('click'/);
   assert.ok(!/html2canvas|cdn\.|<script src="http/.test(app + html));
 });
+
+test('a imagem segue o modo da tabela na tela (Essencial ou Completa)', () => {
+  const mapa = app.slice(app.indexOf('function canvasMapa()'), app.indexOf('function canvasGeral()'));
+  const geral = app.slice(app.indexOf('function canvasGeral()'), app.indexOf('const canvasDaTela'));
+  assert.match(mapa, /tela\.detalhe === 'completa'/);
+  assert.match(geral, /tela\.compDetalhe === 'completa'/);
+  for (const t of [mapa, geral]) { assert.match(t, /COLS_COMPLETA/); assert.match(t, /valoresCompleta\(o\)/); assert.match(t, /modoTxt\(/); }
+  assert.match(app, /COLS_COMPLETA = \['Esperado', 'Limite', 'Δ esperado', 'Δ limite'\]/);
+});
