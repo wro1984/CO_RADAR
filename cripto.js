@@ -15,7 +15,7 @@
 (function (root) {
   'use strict';
 
-  const VERSAO = '2.5.0';
+  const VERSAO = '2.5.1';
   const C = (root.crypto && root.crypto.subtle) ? root.crypto : null;
   const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
