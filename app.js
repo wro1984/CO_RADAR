@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.3.0';
+  const APP_VERSION = '2.4.0';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -263,6 +263,9 @@
   }
   const tabela = (linhas, comOlts, opc) => linhas.length ? tabelaCompleta(linhas, comOlts, opc) : vazio();
 
+  // regionais que o MAPI deixou de fora (ex.: N/A): o total do Brasil continua o do banco e inclui elas
+  const ocultasTxt = () => { const o = (bruto && bruto.regionais_ocultas) || []; return o.length ? ` Fora da lista: ${esc(o.join(', '))} (o total do Brasil inclui).` : ''; };
+
   // Comparativo da visão geral: só as regionais. Tocar numa regional FILTRA a visão geral (sem sair da tela); "Ver no mapa" abre o Mapa nela.
   function comparativo() {
     const p = tela.produto, lista = ordenar(L.comparativo(base, p), p), nd = lista.filter(o => o.st === 'D').length;
@@ -272,7 +275,7 @@
       <div class="comp-barra"><span class="muted">Acumulado · todas as regionais</span>${seg('compDetalhe', [['essencial', 'Essencial'], ['completa', 'Completa']])}</div>
       <div class="row"><span></span>${seg('ordem', [['volume', 'Volume'], ['delta', 'Δ %'], ['olt', 'OLTs']])}</div>
       ${filtro}<div class="comp-tabela">${tabela(lista, true, { essencial: tela.compDetalhe === 'essencial', esperado: true, acao: 'comp' })}</div>
-      <p class="note">* OLTs e clusters acima do próprio limite (em desvio). Toque numa regional para filtrar a visão geral; depois use <b>Ver no mapa</b>. Deslize a tabela para o lado para ver todas as colunas.</p></section>`;
+      <p class="note">* OLTs e clusters acima do próprio limite (em desvio). Toque numa regional para filtrar a visão geral; depois use <b>Ver no mapa</b>. Deslize a tabela para o lado para ver todas as colunas.${ocultasTxt()}</p></section>`;
   }
 
   function produtosResumo() {
@@ -334,7 +337,7 @@
     const semPos = m.linhas.filter(o => !L.posicao(base, IBGE, o)).map(nomeDe);
     const mapa = `<div class="mapwrap"><div id="mapSlot"></div><div class="mapnet" id="mapaNet" ${semNomes ? '' : 'hidden'}>Sem internet: os nomes das cidades no fundo do mapa não aparecem. O resto funciona.</div>
       <button type="button" class="mapall" data-act="mapall" aria-label="Enquadrar o recorte">Ver tudo</button></div>${chips}
-      <p class="note">${olt ? 'As OLTs não têm posição no mapa: o círculo é a cidade/AT delas; a lista completa está abaixo.' : `Cada círculo é ${m.nivel === 'REGIONAL' ? 'uma regional' : m.nivel === 'CLUSTER' ? 'um cluster' : 'uma cidade/AT'} na cor da sua faixa; o tamanho acompanha os entrantes. Toque num círculo para ver os números e aprofundar.`}${TOQUE ? ' No celular, arrastar em cima do mapa rola a página; para mexer no mapa, segure meio segundo nele (a borda fica roxa) e toque fora para voltar a rolar.' : ''}${!olt && semPos.length ? ` Sem posição no mapa (só na lista): ${esc(semPos.slice(0, 6).join(', '))}${semPos.length > 6 ? '…' : ''}.` : ''}</p>`;
+      <p class="note">${olt ? 'As OLTs não têm posição no mapa: o círculo é a cidade/AT delas; a lista completa está abaixo.' : `Cada círculo é ${m.nivel === 'REGIONAL' ? 'uma regional' : m.nivel === 'CLUSTER' ? 'um cluster' : 'uma cidade/AT'} na cor da sua faixa; o tamanho acompanha os entrantes. Toque num círculo para ver os números e aprofundar.`}${TOQUE ? ' No celular, arrastar em cima do mapa rola a página; para mexer no mapa, segure meio segundo nele (a borda fica roxa) e toque fora para voltar a rolar.' : ''}</p>${!olt && semPos.length ? `<details class="sem-pos"><summary>${semPos.length} ${semPos.length === 1 ? 'item' : 'itens'} sem posição no mapa (só na lista)</summary><p>${esc(semPos.join(', '))}</p><p class="note">O app acha a posição pelo nome da cidade (tabela do IBGE). Mande esta lista para quem cuida do Radar ajustar.</p></details>` : ''}`;
     const detalhe = cur && cur.g !== 'NACIONAL' ? `<div class="row map-detalhe"><div><div class="label">${esc(nomeTipo[cur.g] || cur.g)} · Entrantes</div><div class="big" style="font-size:42px">${fmt(cur.n)}</div></div>${pill(cur)}</div>
       ${gauge(cur)}<div class="three">${metric('Esperado', fmt(cur.esp))}${metric('Limite', fmt(cur.lim))}${metric('Δ vs. esperado', `<span class="${cls(cur)}">${pct(cur.pesp)}</span>`)}</div>
       <div class="compare"><span>OLTs em desvio no recorte</span><b class="olt-neutral">${fmt(L.oltsDe(base, tela.produto, cur))}</b></div>` : '';
@@ -686,28 +689,47 @@
   const canvasDaTela = () => tela.area === 'mapa' ? canvasMapa() : canvasGeral();
   const paraBlob = can => new Promise(res => can.toBlob(res, 'image/png'));
 
-  // resumo em texto (vai junto com a imagem; é o que segue no WhatsApp quando o aparelho não compartilha arquivo)
+  // resumo em texto (vai junto com a imagem e também fica copiado: alguns apps, como o WhatsApp, descartam o texto quando recebem imagem).
+  // Segue o recorte da tela: na Visão geral, Brasil ou a regional filtrada; no Mapa, o nível aberto (regional, cluster, cidade/AT).
   function resumoTexto() {
-    const reg = tela.regional, p = tela.produto, card = L.card(base, reg, p);
-    const desv = L.comparativo(base, p).filter(o => o.st === 'D').map(o => o.id);
-    const linhas = [`📡 Radar CO · ${reg || 'Brasil'} · ${p} · ${dataBr()} corte ${corteHM()}`];
-    if (card) linhas.push(`Volume ${fmt(card.n)} BDs · esperado ${fmt(card.esp)} (${pct(card.pesp)}) · ${L.ROTULO[card.st]}`);
-    if (tela.area === 'mapa') {
-      const m = recorteMapa(), d = m.linhas.filter(o => o.st === 'D');
-      linhas.push(`${nomeNivel[m.nivel]} de ${recorteTxt()}: ${d.length} em desvio${d.length ? ' (' + d.slice(0, 5).map(o => o.id).join(', ') + (d.length > 5 ? '…' : '') + ')' : ''}`);
-    } else linhas.push(`Regionais em desvio: ${desv.length ? desv.join(', ') : 'nenhuma'}`);
+    const p = tela.produto, mapa = tela.area === 'mapa';
+    const cur = mapa ? atual() : L.card(base, tela.regional, p);
+    const onde = mapa ? recorteTxt() : (tela.regional ? bonito(tela.regional) : 'Brasil');
+    const linhas = [`📡 Radar CO · ${onde} · ${nomeProduto(p)} · ${dataBr()} corte ${corteHM()}`];
+    if (cur) linhas.push(`Volume ${fmt(cur.n)} BDs · esperado ${fmt(cur.esp)} (${pct(cur.pesp)}) · limite ${fmt(cur.lim)} · ${L.ROTULO[cur.st]}`);
+    const emDesvio = (rotulo, lista) => {
+      const d = lista.filter(o => o.st === 'D');
+      linhas.push(`${rotulo} em desvio: ${d.length} de ${lista.length}${d.length ? ' · ' + d.slice(0, 8).map(o => `${nomeDe(o)} ${fmt(o.n)} (${pct(o.pesp)})`).join('; ') + (d.length > 8 ? '…' : '') : ''}`);
+    };
+    if (mapa) {
+      const m = L.mapa(base, { regional: tela.regional, caminho: tela.caminho, p });
+      emDesvio(nomeNivel[m.nivel], m.linhas);
+    } else {
+      emDesvio('Regionais', L.comparativo(base, p));
+      if (tela.regional) emDesvio(`Clusters da ${bonito(tela.regional)}`, L.mapa(base, { regional: tela.regional, caminho: [], p }).linhas);
+    }
     linhas.push('Uso interno.');
     return linhas.join('\n');
   }
 
+  // copia o resumo (na hora do toque: depois o navegador pode recusar). Falhar não atrapalha o envio.
+  function copiarResumo(texto) {
+    try { return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(texto).then(() => true, () => false) : Promise.resolve(false); }
+    catch (e) { return Promise.resolve(false); }
+  }
+
   async function compartilhar() {
     const msg = t => { if (t) aviso(t); };
-    const texto = resumoTexto();
+    const texto = resumoTexto(), copiou = copiarResumo(texto);
     let arquivo = null;
     try { const b = await paraBlob(canvasDaTela()); if (b) arquivo = new File([b], nomeArq('png'), { type: 'image/png' }); } catch (e) { arquivo = null; }
     // celular: a folha de compartilhar do sistema (WhatsApp, Teams, e-mail…) com a imagem e o resumo
     if (arquivo && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
-      try { await navigator.share({ files: [arquivo], title: 'Radar CO', text: texto }); msg(''); return; }
+      try {
+        await navigator.share({ files: [arquivo], title: 'Radar CO', text: texto });
+        if (await copiou) msg('Resumo copiado: se o texto não aparecer na conversa, toque no campo de mensagem e em Colar.');
+        return;
+      }
       catch (e) { if (e && e.name === 'AbortError') return; }                    // a pessoa cancelou
     }
     // sem compartilhar arquivo (computador, ou dentro do MAPI): salva a imagem e abre o WhatsApp com o resumo
