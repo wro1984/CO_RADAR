@@ -12,7 +12,8 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
 - **Mapa**: Regional → Cluster → Cidade/AT → OLT. Cada círculo é uma entidade na cor da sua faixa, do tamanho dos entrantes; tocar abre os
   números e o botão **Abrir**. Filtro por faixa (Desvio, Atenção, Dentro, Sem baseline), trilha para voltar e "Ver tudo". Na OLT: busca,
   tabela Essencial ou Completa, massiva e cobertura, paginação de 25. A tela inteira sai pelo botão **Enviar**.
-- **Posição no mapa**: o snapshot não traz coordenada. A cidade é achada pelo nome na tabela do IBGE (`municipios.js`, a mesma do app
+- **Posição no mapa**: o snapshot não traz coordenada. Desde a 2.5.0 o MAPI manda, no bloco `geo`, a coordenada de cada cluster/cidade/AT que achou no
+  cadastro corporativo (o da Dependência de Campo); vale primeiro. Para o resto, a cidade é achada pelo nome na tabela do IBGE (`municipios.js`, a mesma do app
   Dependência de Campo); nome que existe em mais de um estado decide pelo estado das outras cidades do cluster (depois, da regional) ou pela
   distância; "CIDADE - UF" usa o estado do nome. Cluster e regional ficam no centro das suas cidades. O que não tem posição (ATs, por exemplo)
   aparece só na lista, e o mapa avisa. A OLT fica na cidade dela.
@@ -27,6 +28,7 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
 
 | Versão | O que mudou |
 |---|---|
+| 2.5.0 | **Mapa**: usa a coordenada que o MAPI manda no bloco `geo` (cadastro corporativo da Dependência de Campo: cluster, cidade e AT) antes de procurar o nome no IBGE; resolve SP Capital e SP Interior, onde as ATs têm nome de bairro |
 | 2.4.1 | **Mapa**: quando nenhum item do recorte tem posição (ex.: clusters de SP cujas cidades vieram como N/A na base), o mapa diz isso em vez de ficar vazio, e enquadra a regional |
 | 2.4.0 | **Enviar**: o resumo em texto segue o recorte da tela (Brasil, regional, cluster, cidade/AT, com os itens em desvio do nível de baixo) e fica **copiado** (o WhatsApp às vezes descarta o texto que vai com a imagem: é só colar). **Mapa**: a lista completa do que ficou sem posição (abre e fecha). Regionais que o MAPI esconde (ex.: N/A) saem do filtro, do comparativo e do mapa; o total do Brasil continua o do banco |
 | 2.3.0 | **Enviar** segue o modo da tabela na tela: com **Completa** marcada (Comparativo ou Mapa), a imagem leva todas as colunas (Esperado, Limite, Δ esperado e Δ limite com os BDs); com Essencial, como antes. O título da tabela na imagem diz o modo |
