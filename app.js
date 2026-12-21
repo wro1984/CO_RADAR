@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.5.0';
+  const APP_VERSION = '2.5.1';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -460,12 +460,26 @@
       ${o.g !== 'OLT' ? `<div class="pd">${(n => `${fmt(n)} ${n === 1 ? 'OLT' : 'OLTs'} em desvio`)(L.oltsDe(base, tela.produto, o))}</div>` : ''}
       ${podeAbrir ? `<button type="button" class="popbt" data-e="${o.e}">Abrir ${esc(nomeDe(o))} ›</button>` : ''}</div>`;
   }
+  // itens no mesmo ponto (ex.: as ATs da capital têm a coordenada da cidade): abre num anel pequeno em volta, para dar para tocar em cada um
+  function espalhar(itens) {
+    const grupos = new Map();
+    for (const x of itens) { const k = x.ll[0].toFixed(4) + ',' + x.ll[1].toFixed(4); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(x); }
+    for (const g of grupos.values()) {
+      if (g.length < 2) continue;
+      const raio = 0.05 + 0.012 * Math.sqrt(g.length), cos = Math.cos(g[0].ll[0] * Math.PI / 180) || 1;
+      g.sort((a, b) => b.o.n - a.o.n).forEach((x, i) => {
+        const ang = 2 * Math.PI * i / g.length;
+        x.ll = [x.ll[0] + raio * Math.sin(ang), x.ll[1] + raio * Math.cos(ang) / cos];
+      });
+    }
+  }
   function desenharMapa() {
     if (!MAP) return;
     const LF = window.L, P = paleta(), m = recorteMapa(), olt = m.nivel === 'OLT';
     temaMapa();
     // no nível da OLT, o mapa mostra a cidade/AT escolhida (as OLTs não têm posição)
     const itens = (olt ? [atual()].filter(Boolean) : m.linhas).map(o => ({ o, ll: L.posicao(base, IBGE, o) })).filter(x => x.ll);
+    espalhar(itens);
     const mx = Math.max(1, ...itens.map(x => x.o.n));
     MAPL.clearLayers();
     const grande = m.nivel === 'REGIONAL' ? 1 : m.nivel === 'CLUSTER' ? .8 : .65;

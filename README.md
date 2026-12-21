@@ -28,6 +28,7 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
 
 | Versão | O que mudou |
 |---|---|
+| 2.5.1 | **Mapa**: círculos no mesmo ponto (as ATs da capital têm a coordenada da cidade) abrem num anel pequeno, para dar para tocar em cada um |
 | 2.5.0 | **Mapa**: usa a coordenada que o MAPI manda no bloco `geo` (cadastro corporativo da Dependência de Campo: cluster, cidade e AT) antes de procurar o nome no IBGE; resolve SP Capital e SP Interior, onde as ATs têm nome de bairro |
 | 2.4.1 | **Mapa**: quando nenhum item do recorte tem posição (ex.: clusters de SP cujas cidades vieram como N/A na base), o mapa diz isso em vez de ficar vazio, e enquadra a regional |
 | 2.4.0 | **Enviar**: o resumo em texto segue o recorte da tela (Brasil, regional, cluster, cidade/AT, com os itens em desvio do nível de baixo) e fica **copiado** (o WhatsApp às vezes descarta o texto que vai com a imagem: é só colar). **Mapa**: a lista completa do que ficou sem posição (abre e fecha). Regionais que o MAPI esconde (ex.: N/A) saem do filtro, do comparativo e do mapa; o total do Brasil continua o do banco |
