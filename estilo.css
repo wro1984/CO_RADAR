@@ -949,3 +949,7 @@ html[data-theme=light],html[data-theme=light] body{background:#f8f8fa}
 @keyframes dicaArrasta{0%{transform:translateX(30px);opacity:0}15%{opacity:1}70%{transform:translateX(-50px);opacity:1}100%{transform:translateX(-50px);opacity:0}}
 @keyframes dicaEntra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.dica-alvo,.dica-balao,.dica-mao span{animation:none}}
+/* 2.4.0: lista dos itens sem posição no mapa (abre e fecha) */
+.sem-pos{margin-top:8px;font-size:12px;color:var(--muted)}
+.sem-pos summary{cursor:pointer;font-weight:700;color:var(--text,inherit)}
+.sem-pos p{margin:6px 0 0;word-break:break-word}

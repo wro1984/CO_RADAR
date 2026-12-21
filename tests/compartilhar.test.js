@@ -39,3 +39,13 @@ test('a imagem segue o modo da tabela na tela (Essencial ou Completa)', () => {
   for (const t of [mapa, geral]) { assert.match(t, /COLS_COMPLETA/); assert.match(t, /valoresCompleta\(o\)/); assert.match(t, /modoTxt\(/); }
   assert.match(app, /COLS_COMPLETA = \['Esperado', 'Limite', 'Δ esperado', 'Δ limite'\]/);
 });
+
+test('o resumo segue o recorte da tela e fica copiado (o WhatsApp pode descartar o texto da imagem)', () => {
+  const r = app.slice(app.indexOf('function resumoTexto()'), app.indexOf('async function compartilhar()'));
+  assert.match(r, /mapa \? atual\(\)/);                         // no Mapa: o nível aberto (cluster, cidade/AT)
+  assert.match(r, /mapa \? recorteTxt\(\)/);
+  assert.match(r, /L\.mapa\(base, \{ regional: tela\.regional, caminho: tela\.caminho, p \}\)/);
+  assert.match(r, /Clusters da/);                               // regional filtrada na visão geral
+  assert.match(f, /copiou = copiarResumo\(texto\)/);
+  assert.match(r, /navigator\.clipboard\.writeText\(texto\)/);
+});
