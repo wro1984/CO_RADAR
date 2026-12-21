@@ -27,6 +27,7 @@ escuro; duas colunas em tela larga). O mapa segue o do app **Dependência de Cam
 
 | Versão | O que mudou |
 |---|---|
+| 2.4.1 | **Mapa**: quando nenhum item do recorte tem posição (ex.: clusters de SP cujas cidades vieram como N/A na base), o mapa diz isso em vez de ficar vazio, e enquadra a regional |
 | 2.4.0 | **Enviar**: o resumo em texto segue o recorte da tela (Brasil, regional, cluster, cidade/AT, com os itens em desvio do nível de baixo) e fica **copiado** (o WhatsApp às vezes descarta o texto que vai com a imagem: é só colar). **Mapa**: a lista completa do que ficou sem posição (abre e fecha). Regionais que o MAPI esconde (ex.: N/A) saem do filtro, do comparativo e do mapa; o total do Brasil continua o do banco |
 | 2.3.0 | **Enviar** segue o modo da tabela na tela: com **Completa** marcada (Comparativo ou Mapa), a imagem leva todas as colunas (Esperado, Limite, Δ esperado e Δ limite com os BDs); com Essencial, como antes. O título da tabela na imagem diz o modo |
 | 2.2.0 | **Comparativo** só de regionais (Essencial: Recorte, BDs, Esperado, OLTs*, Cluster*, Faixa; Completa com Cluster* também); no **Mapa**, a tabela ganha **Cluster*** nas regionais e **Cidade/AT*** nos clusters (quantos estão em desvio embaixo de cada linha), e sai a coluna "onde fica"; o **Enviar** da página Mapa leva **o mapa + a tabela**; topo pronto para mostrar o **último BD da base** quando o MAPI mandar `ultimo_bd` |

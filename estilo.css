@@ -953,3 +953,6 @@ html[data-theme=light],html[data-theme=light] body{background:#f8f8fa}
 .sem-pos{margin-top:8px;font-size:12px;color:var(--muted)}
 .sem-pos summary{cursor:pointer;font-weight:700;color:var(--text,inherit)}
 .sem-pos p{margin:6px 0 0;word-break:break-word}
+/* 2.4.1: recorte sem nenhuma posição no mapa (ex.: clusters cuja cidade veio sem regional na base) */
+.mapvazio{position:absolute;left:58px;right:12px;top:12px;z-index:900;background:rgba(255,255,255,.94);color:#252d3a;border:1px solid #dcdce7;border-radius:12px;padding:9px 12px;font-size:12.5px;line-height:1.35;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.device[data-theme=dark] .mapvazio{background:rgba(24,22,30,.94);color:#eee;border-color:#3a3646}

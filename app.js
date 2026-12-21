@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  const APP_VERSION = '2.4.0';
+  const APP_VERSION = '2.4.1';
   const PREF = 'co-radar-';                      // escolhas da tela neste aparelho (nada de dado)
   const HUB_URL = new URL('/', location.href).href;
   // aberto dentro do "HUB de Apps" do MAPI (?mapi): sem login do HUB, sem baixar o dados.json, sem service worker; os dados vêm do MAPI por mensagem
@@ -336,7 +336,7 @@
       `<button type="button" data-faixa="${s}" class="${tela.faixa === s ? 'on' : ''}" aria-pressed="${tela.faixa === s}"><i class="${COR_ST[s]}"></i><b>${rot}</b><span>${conta(s)}</span></button>`).join('')}</div>`;
     const semPos = m.linhas.filter(o => !L.posicao(base, IBGE, o)).map(nomeDe);
     const mapa = `<div class="mapwrap"><div id="mapSlot"></div><div class="mapnet" id="mapaNet" ${semNomes ? '' : 'hidden'}>Sem internet: os nomes das cidades no fundo do mapa não aparecem. O resto funciona.</div>
-      <button type="button" class="mapall" data-act="mapall" aria-label="Enquadrar o recorte">Ver tudo</button></div>${chips}
+      <button type="button" class="mapall" data-act="mapall" aria-label="Enquadrar o recorte">Ver tudo</button>${!olt && m.linhas.length && semPos.length === m.linhas.length ? `<div class="mapvazio" role="status"><b>Nenhum ${m.nivel === 'CLUSTER' ? 'cluster' : m.nivel === 'REGIONAL' ? 'item' : 'local'} deste recorte tem posição no mapa.</b> Os números estão na lista abaixo.</div>` : ''}</div>${chips}
       <p class="note">${olt ? 'As OLTs não têm posição no mapa: o círculo é a cidade/AT delas; a lista completa está abaixo.' : `Cada círculo é ${m.nivel === 'REGIONAL' ? 'uma regional' : m.nivel === 'CLUSTER' ? 'um cluster' : 'uma cidade/AT'} na cor da sua faixa; o tamanho acompanha os entrantes. Toque num círculo para ver os números e aprofundar.`}${TOQUE ? ' No celular, arrastar em cima do mapa rola a página; para mexer no mapa, segure meio segundo nele (a borda fica roxa) e toque fora para voltar a rolar.' : ''}</p>${!olt && semPos.length ? `<details class="sem-pos"><summary>${semPos.length} ${semPos.length === 1 ? 'item' : 'itens'} sem posição no mapa (só na lista)</summary><p>${esc(semPos.join(', '))}</p><p class="note">O app acha a posição pelo nome da cidade (tabela do IBGE). Mande esta lista para quem cuida do Radar ajustar.</p></details>` : ''}`;
     const detalhe = cur && cur.g !== 'NACIONAL' ? `<div class="row map-detalhe"><div><div class="label">${esc(nomeTipo[cur.g] || cur.g)} · Entrantes</div><div class="big" style="font-size:42px">${fmt(cur.n)}</div></div>${pill(cur)}</div>
       ${gauge(cur)}<div class="three">${metric('Esperado', fmt(cur.esp))}${metric('Limite', fmt(cur.lim))}${metric('Δ vs. esperado', `<span class="${cls(cur)}">${pct(cur.pesp)}</span>`)}</div>
@@ -487,7 +487,7 @@
       const pts = itens.map(x => x.ll);
       if (pts.length === 1) MAP.setView(pts[0], olt ? 8 : 7);
       else if (pts.length) MAP.fitBounds(pts, { paddingTopLeft: [64, 56], paddingBottomRight: [44, 44], maxZoom: m.nivel === 'REGIONAL' ? 5 : m.nivel === 'CLUSTER' ? 7 : 8 });
-      else MAP.setView([-15.5, -50], 4);
+      else { const ll = atual() && atual().g !== 'NACIONAL' ? L.posicao(base, IBGE, atual()) : null; MAP.setView(ll || [-15.5, -50], ll ? 6 : 4); }
     }
   }
   function montarMapa() {
