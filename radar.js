@@ -194,8 +194,11 @@
     }
     const locais = new Map();
     for (const o of b.ents) if ((o.g === 'CIDADE' || o.g === 'AT') && !locais.has(chaveLocal(o))) locais.set(chaveLocal(o), o);
-    const cand = new Map(), loc = new Map(), ufDe = new Map();
+    const G = (b.d && b.d.geo && b.d.geo.p) || {}, doGeo = o => { const x = o && G[String(o.e)]; return x && typeof x[0] === 'number' && typeof x[1] === 'number' ? x : null; };
+    const cand = new Map(), loc = new Map(), ufDe = new Map(), peloCadastro = new Set();
     for (const [k, o] of locais) {
+      const x = doGeo(o);
+      if (x) { loc.set(k, [x[0], x[1]]); peloCadastro.add(k); if (x[2]) ufDe.set(k, x[2]); cand.set(k, []); continue; }
       let nome = String(o.l || o.id || ''), uf = null;
       const m = /^(.*?)\s*[-/(]\s*([A-Za-z]{2})\)?$/.exec(nome.trim());
       if (m && ibge && ibge[m[2].toUpperCase()]) { nome = m[1]; uf = m[2].toUpperCase(); }
@@ -226,14 +229,16 @@
     const clu = new Map(), reg = new Map(), semPos = [];
     const pontos = f => [...loc].filter(([k]) => f(locais.get(k))).map(([, ll]) => ll);
     for (const o of b.ents) {
-      if (o.g === 'CLUSTER' && !clu.has(o.r + '|' + o.cl)) clu.set(o.r + '|' + o.cl, media(pontos(x => x.r === o.r && x.cl === o.cl)));
-      if (o.g === 'REGIONAL' && !reg.has(o.r)) reg.set(o.r, media(pontos(x => x.r === o.r)) || REGIAO_APROX[normNome(o.r)] || null);
+      const gx = doGeo(o);
+      if (o.g === 'CLUSTER' && !clu.has(o.r + '|' + o.cl)) clu.set(o.r + '|' + o.cl, gx ? [gx[0], gx[1]] : media(pontos(x => x.r === o.r && x.cl === o.cl)));
+      if (o.g === 'REGIONAL' && !reg.has(o.r)) reg.set(o.r, (gx ? [gx[0], gx[1]] : null) || media(pontos(x => x.r === o.r)) || REGIAO_APROX[normNome(o.r)] || null);
     }
     for (const [k, o] of locais) if (!loc.has(k)) semPos.push(o.l);
-    return (b._geo = { ibge, loc, clu, reg, semPos, ufLoc, locais });
+    return (b._geo = { ibge, loc, clu, reg, semPos, ufLoc, locais, peloCadastro });
   }
 
-  // posição de uma entidade (null = sem posição): OLT fica na cidade dela
+  // posição de uma entidade (null = sem posição): OLT fica na cidade dela. Com o bloco `geo` do MAPI (cadastro corporativo da Dependência de
+  // Campo), a coordenada dele vale primeiro; o nome no IBGE fica para o que o cadastro não achou.
   function posicao(b, ibge, o) {
     const g = posicoes(b, ibge);
     if (o.g === 'REGIONAL') return g.reg.get(o.r) || null;

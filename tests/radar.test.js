@@ -164,3 +164,18 @@ test('clusters em desvio por regional e cidades/ATs em desvio por cluster', () =
   assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('NACIONAL'), 'CLUSTER'), conta(['CLUSTER'], () => true));
   assert.strictEqual(L.desvioAbaixo(b, 'GERAL', ent('NACIONAL'), 'LOCALIDADE'), conta(['CIDADE', 'AT'], () => true));
 });
+
+test('mapa: a coordenada do cadastro (bloco geo do MAPI) vale antes do nome no IBGE', () => {
+  const d2 = JSON.parse(JSON.stringify(d));
+  const b0 = L.abrir(d2), ent0 = id => b0.ents.find(o => o.id === id && o.p === 'GERAL');
+  d2.geo = { v: 1, ref: '2026-12-20', p: { [ent0('SP-AT1').e]: [-23.6, -46.5, 'SP'], [ent0('SC-CL1').e]: [-23.61, -46.51, null], [ent0('SUL').e]: [-25, -50, null] } };
+  const b2 = L.abrir(d2), ent = id => b2.ents.find(o => o.id === id && o.p === 'GERAL');
+  assert.deepStrictEqual(L.posicao(b2, IBGE, ent('SP-AT1')), [-23.6, -46.5]);              // antes sem posição (bairro)
+  assert.deepStrictEqual(L.posicao(b2, IBGE, ent('SC-CL1')), [-23.61, -46.51]);
+  assert.deepStrictEqual(L.posicao(b2, IBGE, ent('SUL')), [-25, -50]);
+  assert.deepStrictEqual(L.posicao(b2, IBGE, ent('CURITIBA')), IBGE.PR.curitiba);            // o que o cadastro não trouxe: IBGE, como antes
+  assert.deepStrictEqual(L.posicoes(b2, IBGE).semPos, ['SP-AT2']);
+  assert.ok(L.ufsDe(b2, IBGE, ent('SP CAPITAL')).includes('SP'));
+  const d3 = JSON.parse(JSON.stringify(d)); d3.geo = { v: 1, p: { [ent0('SP-AT1').e]: ['x', null] } };   // valor estranho: ignorado
+  assert.strictEqual(L.posicao(L.abrir(d3), IBGE, ent0('SP-AT1')), null);
+});
